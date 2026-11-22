@@ -34,6 +34,46 @@ def test_input_and_http_output_contracts(client, interviewer_payload, evaluator_
     assert meta.prompt_tokens == 120 and meta.completion_tokens == 30
 
 
+def test_interviewer_accepts_deployed_core_roles(client, interviewer_payload):
+    interviewer_payload["dialogue"][0]["role"] = "Candidate"
+    interviewer_payload["dialogue"].insert(
+        0, {"role": "Interviewer", "content": interviewer_payload["question"]}
+    )
+
+    response = client.post("/api/v1/interviewer", json=interviewer_payload)
+
+    assert response.status_code == 200
+    assert response.json()["action"] == "follow_up"
+
+
+@pytest.mark.parametrize("grade", ["Junior", "Middle", "Senior"])
+def test_evaluator_accepts_deployed_core_grade_and_roles(client, evaluator_payload, grade):
+    evaluator_payload["target_level"] = grade
+    evaluator_payload["dialogue"][0]["role"] = "Candidate"
+    evaluator_payload["dialogue"].insert(
+        0, {"role": "Interviewer", "content": evaluator_payload["question"]}
+    )
+
+    response = client.post("/api/v1/evaluator", json=evaluator_payload)
+
+    assert response.status_code == 200
+    assert response.json()["meta"]["provider_attempts"] == 1
+
+
+@pytest.mark.parametrize("field", ["role", "target_level"])
+def test_unsupported_enum_spellings_are_rejected(client, mock_router, evaluator_payload, field):
+    if field == "role":
+        evaluator_payload["dialogue"][0]["role"] = "CANDIDATE"
+    else:
+        evaluator_payload["target_level"] = "MIDDLE"
+
+    response = client.post("/api/v1/evaluator", json=evaluator_payload)
+
+    assert response.status_code == 422
+    assert response.json()["error"]["code"] == "ML_INVALID_INPUT"
+    assert mock_router.calls == []
+
+
 @pytest.mark.parametrize("operation", ["interviewer", "evaluator"])
 @pytest.mark.parametrize("mutation", ["missing", "blank", "type", "nested", "role", "duplicate"])
 def test_invalid_input_is_safe_and_never_calls_provider(

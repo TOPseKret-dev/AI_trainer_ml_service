@@ -1,6 +1,6 @@
 from typing import Literal, Self
 
-from pydantic import Field, model_validator
+from pydantic import Field, field_validator, model_validator
 
 from app.schemas.common import (
     Criterion,
@@ -36,6 +36,13 @@ class EvaluatorRequest(StrictModel):
     )
     dialogue: list[DialogueMessage] = Field(min_length=1)
     deadline_at: DeadlineUTC = None
+
+    @field_validator("target_level", mode="before")
+    @classmethod
+    def accept_core_grade(cls, value: object) -> object:
+        if isinstance(value, str) and value in ("Junior", "Middle", "Senior"):
+            return value.lower()
+        return value
 
     @model_validator(mode="after")
     def validate_criterion_ids(self) -> Self:

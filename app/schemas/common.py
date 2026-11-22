@@ -1,7 +1,7 @@
 from enum import StrEnum
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator
 
 NonEmptyString = Annotated[str, StringConstraints(min_length=1, pattern=r"\S")]
 NonNegativeInt = Annotated[int, Field(ge=0, strict=True)]
@@ -34,6 +34,13 @@ class ReadinessResponse(StrictModel):
 class DialogueMessage(StrictModel):
     role: Literal["candidate", "interviewer"]
     content: NonEmptyString
+
+    @field_validator("role", mode="before")
+    @classmethod
+    def accept_core_role(cls, value: object) -> object:
+        if isinstance(value, str) and value in ("Candidate", "Interviewer"):
+            return value.lower()
+        return value
 
 
 class Criterion(StrictModel):
