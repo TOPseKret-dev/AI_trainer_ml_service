@@ -30,9 +30,9 @@ class AttemptMetadata:
         if not isinstance(body, dict) or not isinstance(body.get("usage"), dict):
             return
         usage = body["usage"]
-        self.prompt_tokens = token_count(usage.get("prompt_tokens"))
-        self.completion_tokens = token_count(usage.get("completion_tokens"))
-        details = usage.get("completion_tokens_details")
+        self.prompt_tokens = token_count(usage.get("input_tokens"))
+        self.completion_tokens = token_count(usage.get("output_tokens"))
+        details = usage.get("output_tokens_details")
         if isinstance(details, dict):
             self.reasoning_tokens = token_count(details.get("reasoning_tokens"))
 

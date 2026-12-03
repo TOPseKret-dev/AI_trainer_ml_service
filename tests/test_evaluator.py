@@ -222,8 +222,8 @@ def test_invalid_domain_result_gets_one_repair_then_502(
     response = client.post(URL, json=evaluator_payload)
     assert response.status_code == 502
     assert len(mock_router.calls) == 2
-    correction = mock_router.calls[1]["messages"][3]
-    assert correction["role"] == "system"
+    correction = mock_router.calls[1]["input"][2]
+    assert correction["role"] == "developer"
     assert "нарушил контракт" in correction["content"]
     assert "private-fabricated-evidence" not in correction["content"]
 
@@ -241,15 +241,14 @@ def test_repair_success_preserves_trust_boundary(
     assert response.status_code == 200
     assert {k: v for k, v in response.json().items() if k != "meta"} == evaluator_result
     assert len(mock_router.calls) == 2
-    messages = mock_router.calls[1]["messages"]
+    messages = mock_router.calls[1]["input"]
     assert [message["role"] for message in messages] == [
-        "system",
-        "system",
-        "system",
-        "system",
+        "developer",
+        "developer",
+        "developer",
         "user",
     ]
-    assert all("private-fabricated-evidence" not in message["content"] for message in messages[:4])
+    assert all("private-fabricated-evidence" not in message["content"] for message in messages[:3])
 
 
 def test_evidence_uses_all_candidate_messages(evaluator_payload, evaluator_result):

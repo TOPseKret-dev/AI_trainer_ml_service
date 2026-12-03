@@ -8,14 +8,14 @@ import stat
 from contextlib import contextmanager
 from pathlib import Path
 
-from pydantic import Field, SecretStr
+from pydantic import Field, SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from app.question_generation import (
     GenerationSettings,
     IdempotencyConflict,
     JobBusy,
-    OpenRouterProvider,
+    OpenAIProvider,
     QuestionGenerator,
 )
 from app.question_generation_http import QuestionGenerationError
@@ -33,6 +33,20 @@ class QuestionGenerationConfig(BaseSettings):
     max_concurrent: int = Field(default=1, ge=1, le=8)
     api_key: SecretStr = SecretStr("")
     policy: GenerationSettings = GenerationSettings()
+
+    @field_validator("policy", mode="before")
+    @classmethod
+    def parse_token_limits_from_environment(cls, value):
+        # Compose supplies nested settings as strings; the engine still validates strict ints.
+        if not isinstance(value, dict):
+            return value
+        fields = {"planner_tokens", "writer_tokens", "reviewer_tokens"}
+        return {
+            key: int(item)
+            if key in fields and isinstance(item, str) and item.isascii() and item.isdecimal()
+            else item
+            for key, item in value.items()
+        }
 
 
 @contextmanager
@@ -97,10 +111,10 @@ def create_question_generation_service(http, settings):
     config = QuestionGenerationConfig()
     key = (
         config.api_key.get_secret_value().strip()
-        or settings.openrouter_api_key.get_secret_value().strip()
+        or settings.openai_api_key.get_secret_value().strip()
     )
     provider = (
-        OpenRouterProvider(key, client=http)
+        OpenAIProvider(key, client=http, base_url=str(settings.openai_base_url))
         if key and not any(char.isspace() for char in key)
         else None
     )

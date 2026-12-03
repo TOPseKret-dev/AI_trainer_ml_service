@@ -2,7 +2,7 @@
 
 Согласованный контракт v2 реализован в ML Service 0.2.0.
 Рабочие DTO, meta, каталог 17 ошибок и политика времени находятся в
-[HTTP API](api.md); четыре канонические JSON Schema — в корне репозитория.
+[HTTP API](api.md). Четыре канонические JSON Schema находятся в корне репозитория.
 Общие старые примеры из intersim-docs с camelCase и маршрутами
 /interviewer или /evaluator не являются wire-контрактом этой реализации.
 
@@ -21,17 +21,17 @@ Core с DTO, сгенерированными NSwag, может отправля
 docker inspect intersim_backend --format '{{json .NetworkSettings.Networks}}'
 ```
 
-В ML .env задайте OPENROUTER_API_KEY и фактическое имя сети в INTERSIM_NETWORK,
+В ML .env задайте OPENAI_API_KEY и фактическое имя сети в INTERSIM_NETWORK,
 например intersim_intersim_internal. Во всех командах используйте оба файла:
 
 ```bash
 docker compose -f compose.yaml -f compose.intersim.yaml config --quiet
 docker compose -f compose.yaml -f compose.intersim.yaml up -d --build --wait --wait-timeout 120
-python3 scripts/smoke.py
+python3 scripts/smoke.py --base-url http://127.0.0.1:8002
 ```
 
 Override объявляет сеть external: ML не создаёт и не удаляет её.
-Исходящий HTTPS к OpenRouter должен быть разрешён. PostgreSQL/Redis принадлежат
+Исходящий HTTPS к OpenAI должен быть разрешён. PostgreSQL/Redis принадлежат
 Core; ML не подключается к БД и не выполняет миграции.
 Для нескольких Docker hosts потребуется маршрутизация или оркестратор.
 
@@ -92,7 +92,7 @@ deadline_at и другие имена по схемам. Интерпретир
    Взвешенный результат вычисляется кодом Core по сохранённой рубрике.
 6. Для каждого HTTP-вызова сохраняет одну запись LlmCall с агрегированными
    prompt_tokens, completion_tokens и duration_ms из meta; provider_attempts
-   показывает 0..2 физических OpenRouter-вызова. Не добавляет reasoning_tokens
+   показывает 0..2 физических OpenAI-вызова. Не добавляет reasoning_tokens
    второй раз к completion и не дублирует расход repair отдельным учётом.
 
 При отсутствии candidate-реплики Evaluator возвращает ML_NOTHING_TO_EVALUATE.
@@ -124,10 +124,10 @@ Interviewer/Evaluator хранят только контекст текущег�
 ```bash
 python -m app.contracts --check
 python -m pytest
-python3 scripts/smoke.py
+python3 scripts/smoke.py --base-url http://127.0.0.1:8002
 ```
 
-Unit/contract tests заменяют только HTTP transport OpenRouter, проверяют весь
+Тесты Python-эталона подменяют только HTTP-транспорт OpenAI. Они проверяют весь
 путь FastAPI → validation → service → client → result/error и не тратят inference.
 Smoke проверяет живой процесс и детерминированный hard limit с meta, без LLM.
 При необходимости импортируйте четыре схемы из корня в контрактные тесты Core.
@@ -139,3 +139,15 @@ Groq ASR имеет собственные поля, deadline и error codes:
 стабильный UUID и постоянный журнал; его правила нельзя смешивать с MI-007.
 Старый provisional endpoint заглушки сохранён для совместимости.
 Смена модели, провайдера и промптов для миграции v2 не выполнялась.
+
+
+## Проверка переключения провайдера
+
+При подключении ветки C# OpenAI адрес Core и его публичные DTO сохраняют
+совместимость с версией C# OpenRouter. На стенде проверьте, что фактический
+Core выпускает `deadline_at` в UTC, читает успешную `meta` и обрабатывает
+ошибки по `error.code`. Для ошибок квоты и отказов используйте правила MI-007.
+Отдельно проверьте, что клиент QGen допускает длинное ожидание и повторно
+использует сохранённый UUID задания. `metrics.cost_usd` в OpenAI-ветке
+содержит расчётную стоимость по usage и политике сервера. Для сравнения
+стоимости разных провайдеров учитывайте это различие. [Порядок смены образа](deployment.md#переключение-с-openrouter-и-откат)

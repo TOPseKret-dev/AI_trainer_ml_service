@@ -9,8 +9,8 @@ import pytest
 from fastapi.testclient import TestClient
 from jsonschema import Draft202012Validator, FormatChecker
 
-from app.api.dependencies import get_openrouter_client
-from app.clients.openrouter import OpenRouterClient
+from app.api.dependencies import get_openai_client
+from app.clients.openai import OpenAIClient
 from app.main import app
 from app.settings import Settings
 
@@ -38,11 +38,19 @@ def completion_response(content):
     return httpx.Response(
         200,
         json={
-            "choices": [{"message": {"content": content}, "finish_reason": "stop"}],
+            "status": "completed",
+            "output": [
+                {
+                    "type": "message",
+                    "role": "assistant",
+                    "status": "completed",
+                    "content": [{"type": "output_text", "text": content}],
+                }
+            ],
             "usage": {
-                "prompt_tokens": 120,
-                "completion_tokens": 30,
-                "completion_tokens_details": {"reasoning_tokens": 0},
+                "input_tokens": 120,
+                "output_tokens": 30,
+                "output_tokens_details": {"reasoning_tokens": 0},
             },
         },
     )
@@ -60,8 +68,8 @@ class MockRouter:
             "evaluator": evaluator_result,
         }
         self.http = httpx.AsyncClient(transport=httpx.MockTransport(self.respond))
-        self.client = OpenRouterClient(
-            self.http, Settings(_env_file=None, openrouter_api_key="unit-test-placeholder")
+        self.client = OpenAIClient(
+            self.http, Settings(_env_file=None, openai_api_key="unit-test-placeholder")
         )
 
     def respond(self, request):
@@ -73,7 +81,7 @@ class MockRouter:
             if isinstance(response, Exception):
                 raise response
             return response
-        trusted = json.loads(payload["messages"][1]["content"].split("\n", 1)[1])
+        trusted = json.loads(payload["input"][1]["content"].split("\n", 1)[1])
         operation = "interviewer" if "follow_up_count" in trusted else "evaluator"
         return completion_response(self.results[operation])
 
@@ -122,13 +130,13 @@ def mock_router(interviewer_result, evaluator_result):
 
 @pytest.fixture
 def client(mock_router):
-    app.dependency_overrides[get_openrouter_client] = lambda: mock_router.client
+    app.dependency_overrides[get_openai_client] = lambda: mock_router.client
     try:
         with TestClient(app) as test_client:
             test_client.event_hooks["response"].append(check_http_contract)
             yield test_client
     finally:
-        app.dependency_overrides.pop(get_openrouter_client, None)
+        app.dependency_overrides.pop(get_openai_client, None)
 
 
 @pytest.fixture

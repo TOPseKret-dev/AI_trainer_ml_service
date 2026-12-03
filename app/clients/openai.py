@@ -1,4 +1,3 @@
-import json
 import math
 from datetime import UTC, datetime
 from email.utils import parsedate_to_datetime
@@ -11,22 +10,26 @@ from app.errors import MLErrorCode, MLServiceError, ProviderNotConfigured
 from app.generation import GenerationContext
 from app.settings import Settings
 
-_PROVIDER_OMITTED_KEYWORDS = {"title", "description", "oneOf", "allOf", "uniqueItems", "pattern"}
-_FORMAT_EXAMPLES = {
-    "InterviewerLLMResult": '{"action":"complete","message":null}',
-    "EvaluatorLLMResult": (
-        '{"criteria":[{"criterion_id":"<ID из рубрики>","score":0,"status":"absent",'
-        '"comment":"<объяснение>","evidence":[]}],"summary":"<резюме>","recommendations":[]}'
-    ),
+_SCHEMA_OMITTED_KEYWORDS = {
+    "title",
+    "description",
+    "default",
+    "oneOf",
+    "allOf",
+    "uniqueItems",
+    "pattern",
 }
 
 
 def _provider_schema(schema: dict[str, Any]) -> dict[str, Any]:
-    """Project the application schema onto the keywords used in the provider request."""
-    result = {key: value for key, value in schema.items() if key not in _PROVIDER_OMITTED_KEYWORDS}
+    """Use the strict API subset while keeping the application validators intact."""
+    result = {key: value for key, value in schema.items() if key not in _SCHEMA_OMITTED_KEYWORDS}
     for key in ("properties", "$defs"):
         if key in result:
             result[key] = {name: _provider_schema(child) for name, child in result[key].items()}
+    if "properties" in result:
+        result["required"] = list(result["properties"])
+        result["additionalProperties"] = False
     if "items" in result:
         result["items"] = _provider_schema(result["items"])
     if "anyOf" in result:
@@ -34,32 +37,32 @@ def _provider_schema(schema: dict[str, Any]) -> dict[str, Any]:
     return result
 
 
-def _output_format(model: type[BaseModel], provider: str) -> tuple[str, dict[str, Any]]:
-    schema = model.model_json_schema()
-    if provider == "deepinfra/fp8":
-        example = _FORMAT_EXAMPLES[model.__name__]
-        instruction = (
-            f"Верни только один непустой JSON-объект. Обязательные поля и форма: {example}. "
-            "Это пример формы, значения рассчитай для текущего диалога. "
-            "Не возвращай {}, [], null или Markdown."
-        )
-        return instruction, {
-            "type": "json_schema",
-            "json_schema": {
-                "name": model.__name__,
+def responses_payload(
+    model: str,
+    messages: list[dict[str, str]],
+    response_model: type[BaseModel],
+    max_output_tokens: int,
+    reasoning_effort: str = "low",
+) -> dict[str, Any]:
+    return {
+        "model": model,
+        "input": [
+            {**item, "role": "developer" if item["role"] == "system" else item["role"]}
+            for item in messages
+        ],
+        "store": False,
+        "service_tier": "default",
+        "reasoning": {"effort": reasoning_effort},
+        "max_output_tokens": max_output_tokens,
+        "text": {
+            "format": {
+                "type": "json_schema",
+                "name": response_model.__name__,
                 "strict": True,
-                "schema": _provider_schema(schema),
+                "schema": _provider_schema(response_model.model_json_schema()),
             },
-        }
-    # Alibaba rejects uniqueItems and may emit scalars/arrays in json_schema mode.
-    # Full Pydantic and domain validation applies to both generation formats.
-    instruction = (
-        "Верни ровно один JSON-объект согласно следующей JSON Schema. "
-        "Значение верхнего уровня не может быть null или массивом. "
-        "Если поле допускает null, сохрани это поле внутри объекта.\nJSON Schema:\n"
-        + json.dumps(schema, ensure_ascii=False)
-    )
-    return instruction, {"type": "json_object"}
+        },
+    }
 
 
 def retry_after_seconds(value: str | None) -> int | None:
@@ -101,6 +104,8 @@ QUOTA_CODES = {
 CONFIG_CODES = {
     "model_not_found",
     "invalid_model",
+    "invalid_json_schema",
+    "unsupported_value",
     "invalid_provider",
     "invalid_request_error",
     "unsupported_parameter",
@@ -110,7 +115,9 @@ CONFIG_CODES = {
 CONFIG_PARAMS = {
     "model",
     "provider",
-    "response_format",
+    "text",
+    "text.format",
+    "max_output_tokens",
     "temperature",
     "reasoning",
     "route",
@@ -152,19 +159,60 @@ def upstream_error(status: int, error: object, retry_after: str | None) -> MLSer
         code = MLErrorCode.PROVIDER_CONFIG_ERROR
     elif statuses & {408, 504}:
         code = MLErrorCode.TIMEOUT
-    elif 429 in statuses:
+    elif 429 in statuses or "rate_limit_exceeded" in signals:
         return MLServiceError(
             MLErrorCode.RATE_LIMITED, retry_after_seconds=retry_after_seconds(retry_after)
         )
-    elif any(code >= 500 for code in statuses):
+    elif any(code >= 500 for code in statuses) or signals & {"server_error", "overloaded"}:
         code = MLErrorCode.UNAVAILABLE
     else:
         code = MLErrorCode.INVALID_RESPONSE
     return MLServiceError(code)
 
 
-class OpenRouterClient:
-    """No transport retries. A request context counts physical calls and owns usage."""
+def response_text(body: dict[str, Any]) -> str:
+    status = body.get("status")
+    if status == "incomplete":
+        details = body.get("incomplete_details")
+        reason = details.get("reason") if isinstance(details, dict) else None
+        if reason == "max_output_tokens":
+            raise MLServiceError(MLErrorCode.OUTPUT_TRUNCATED)
+        if reason == "content_filter":
+            raise MLServiceError(MLErrorCode.POLICY_REFUSAL)
+    output = body.get("output")
+    if status != "completed" or not isinstance(output, list):
+        raise MLServiceError(MLErrorCode.INVALID_RESPONSE)
+
+    texts = []
+    for item in output:
+        if not isinstance(item, dict):
+            raise MLServiceError(MLErrorCode.INVALID_RESPONSE)
+        if item.get("type") == "reasoning":
+            continue
+        if (
+            item.get("type") != "message"
+            or item.get("role") != "assistant"
+            or item.get("status", "completed") != "completed"
+            or not isinstance(item.get("content"), list)
+        ):
+            raise MLServiceError(MLErrorCode.INVALID_RESPONSE)
+        for part in item["content"]:
+            if not isinstance(part, dict):
+                raise MLServiceError(MLErrorCode.INVALID_RESPONSE)
+            if part.get("type") == "refusal":
+                raise MLServiceError(MLErrorCode.POLICY_REFUSAL)
+            if part.get("type") != "output_text" or not isinstance(part.get("text"), str):
+                raise MLServiceError(MLErrorCode.INVALID_RESPONSE)
+            if item.get("phase") != "commentary":
+                texts.append(part["text"])
+    content = "".join(texts)
+    if not content.strip():
+        raise MLServiceError(MLErrorCode.EMPTY_RESPONSE)
+    return content
+
+
+class OpenAIClient:
+    """Direct Responses API transport with the existing request budget and usage accounting."""
 
     def __init__(self, http: httpx.AsyncClient, settings: Settings) -> None:
         self.http = http
@@ -175,37 +223,28 @@ class OpenRouterClient:
         *,
         messages: list[dict[str, str]],
         response_model: type[BaseModel],
-        temperature: float,
         context: GenerationContext,
     ) -> str:
-        key = self.settings.openrouter_api_key.get_secret_value().strip()
+        key = self.settings.openai_api_key.get_secret_value().strip()
         if not key:
             raise ProviderNotConfigured()
-        output_format, response_format = _output_format(
-            response_model, self.settings.openrouter_provider
+        output_budget = (
+            self.settings.openai_interviewer_max_output_tokens
+            if context.operation == "interviewer"
+            else self.settings.openai_evaluator_max_output_tokens
         )
-        messages = [
-            *messages[:2],
-            {"role": "system", "content": output_format},
-            *messages[2:],
-        ]
-        payload = {
-            "model": self.settings.openrouter_model,
-            "messages": messages,
-            "temperature": temperature,
-            "provider": {
-                "order": [self.settings.openrouter_provider],
-                "allow_fallbacks": False,
-                "require_parameters": True,
-            },
-            "reasoning": {"enabled": False},
-            "response_format": response_format,
-        }
-        timeout = min(context.remaining(), self.settings.openrouter_timeout_seconds)
+        payload = responses_payload(
+            self.settings.openai_model,
+            messages,
+            response_model,
+            output_budget,
+            self.settings.openai_reasoning_effort,
+        )
+        timeout = min(context.remaining(), self.settings.openai_timeout_seconds)
         metadata = context.usage.start_attempt()
         try:
             response = await self.http.post(
-                f"{str(self.settings.openrouter_base_url).rstrip('/')}/chat/completions",
+                f"{str(self.settings.openai_base_url).rstrip('/')}/responses",
                 headers={"Authorization": f"Bearer {key}"},
                 json=payload,
                 timeout=timeout,
@@ -225,45 +264,19 @@ class OpenRouterClient:
             body = None
         metadata.record_usage(body)
         error = body.get("error") if isinstance(body, dict) else None
-        if not response.is_success or (isinstance(body, dict) and "error" in body):
+        if not response.is_success or error is not None:
             metadata.upstream_status = upstream_status(error)
             raise upstream_error(response.status_code, error, response.headers.get("Retry-After"))
-
-        if not isinstance(body, dict) or not isinstance(body.get("choices"), list):
+        if not isinstance(body, dict):
             raise MLServiceError(MLErrorCode.INVALID_RESPONSE)
-        if not body["choices"] or not isinstance(body["choices"][0], dict):
-            raise MLServiceError(MLErrorCode.INVALID_RESPONSE)
-        choice = body["choices"][0]
-        if "error" in choice:
-            metadata.upstream_status = upstream_status(choice["error"])
-            raise upstream_error(200, choice["error"], response.headers.get("Retry-After"))
-        finish = choice.get("finish_reason")
-        if isinstance(finish, str) and finish in {
-            "stop",
-            "length",
-            "content_filter",
-            "error",
-            "tool_calls",
-        }:
-            metadata.finish_reason = finish
-        message = choice.get("message")
-        if finish == "content_filter" or (
-            isinstance(message, dict)
-            and (
-                message.get("refusal") is True
-                or (isinstance(message.get("refusal"), str) and message["refusal"].strip())
-            )
-        ):
-            raise MLServiceError(MLErrorCode.POLICY_REFUSAL)
-        if finish == "length":
-            raise MLServiceError(MLErrorCode.OUTPUT_TRUNCATED)
-        if finish != "stop" or not isinstance(message, dict) or "content" not in message:
-            raise MLServiceError(MLErrorCode.INVALID_RESPONSE)
-        if message.get("role", "assistant") != "assistant":
-            raise MLServiceError(MLErrorCode.INVALID_RESPONSE)
-        content = message["content"]
-        if content is None or (isinstance(content, str) and not content.strip()):
-            raise MLServiceError(MLErrorCode.EMPTY_RESPONSE)
-        if not isinstance(content, str):
-            raise MLServiceError(MLErrorCode.INVALID_RESPONSE)
+        try:
+            content = response_text(body)
+        except MLServiceError as exc:
+            metadata.finish_reason = {
+                MLErrorCode.OUTPUT_TRUNCATED: "length",
+                MLErrorCode.POLICY_REFUSAL: "content_filter",
+                MLErrorCode.EMPTY_RESPONSE: "stop",
+            }.get(exc.code)
+            raise
+        metadata.finish_reason = "stop"
         return content

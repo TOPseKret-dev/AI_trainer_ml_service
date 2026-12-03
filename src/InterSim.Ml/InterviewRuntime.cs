@@ -2,7 +2,6 @@ using System.Diagnostics;
 using System.Globalization;
 using System.Net.Http.Headers;
 using System.Numerics;
-using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 
@@ -156,12 +155,10 @@ internal sealed class InterviewRuntime(Settings settings, IHttpClientFactory cli
     private async Task<JsonObject> Generate(JsonObject request, OperationState state, CancellationToken aborted)
     {
         var prompt = Prompts[state.Name]!.AsObject();
-        var format = prompt[settings.Provider]!;
         var trusted = TrustedConfig(request, state.Name);
         var messages = new JsonArray(
             Message("system", prompt["prompt"].Text()!),
-            Message("system", "Trusted task configuration:\n" + CheckpointJson.Format(trusted)),
-            Message("system", format["instruction"].Text()!));
+            Message("system", "Trusted task configuration:\n" + CheckpointJson.Format(trusted)));
         foreach (var turn in request["dialogue"]!.AsArray())
             messages.Add(Message(turn!["role"].Text() == "candidate" ? "user" : "assistant", turn["content"].Text()!));
 
@@ -170,7 +167,7 @@ internal sealed class InterviewRuntime(Settings settings, IHttpClientFactory cli
         {
             try
             {
-                var content = await Complete(state, messages, format["format"]!, budget.Token, aborted);
+                var content = await Complete(state, messages, prompt, budget.Token, aborted);
                 state.Remaining();
                 JsonNode? result;
                 try
@@ -203,7 +200,7 @@ internal sealed class InterviewRuntime(Settings settings, IHttpClientFactory cli
             catch (MlError error) when (attempt == 1 && error.Definition.Repairable)
             {
                 state.Remaining();
-                messages.Insert(3, Message("system", "Предыдущий результат нарушил контракт ответа. " +
+                messages.Insert(2, Message("system", "Предыдущий результат нарушил контракт ответа. " +
                     $"Код нарушения: {error.Code}. Верни новый результат строго по исходной trusted configuration " +
                     "и JSON Schema. Соблюдай action/message и status/score/evidence. " +
                     "Не добавляй посторонние поля. " + RepairHint(error)));
@@ -243,27 +240,15 @@ internal sealed class InterviewRuntime(Settings settings, IHttpClientFactory cli
         return result;
     }
 
-    private async Task<string> Complete(OperationState state, JsonArray messages, JsonNode format,
+    private async Task<string> Complete(OperationState state, JsonArray messages, JsonObject prompt,
         CancellationToken token, CancellationToken aborted)
     {
-        if (settings.OpenRouterKey.Length == 0)
+        if (settings.OpenAiKey.Length == 0)
             throw new MlError("PROVIDER_NOT_CONFIGURED");
-        var payload = new JsonObject
-        {
-            ["model"] = settings.Model,
-            ["messages"] = messages.DeepClone(),
-            ["temperature"] = state.Name == "interviewer" ? 0.2 : 0.0,
-            ["provider"] = new JsonObject
-            {
-                ["order"] = new JsonArray(JsonValue.Create(settings.Provider)),
-                ["allow_fallbacks"] = false,
-                ["require_parameters"] = true
-            },
-            ["reasoning"] = new JsonObject { ["enabled"] = false },
-            ["response_format"] = format.DeepClone()
-        };
-        using var message = new HttpRequestMessage(HttpMethod.Post, settings.OpenRouterEndpoint);
-        message.Headers.Authorization = new AuthenticationHeaderValue("Bearer", settings.OpenRouterKey);
+        var tokenLimit = state.Name == "interviewer" ? settings.InterviewerOutputTokens : settings.EvaluatorOutputTokens;
+        var payload = OpenAiResponses.Payload(settings.Model, messages, prompt, tokenLimit, settings.ReasoningEffort);
+        using var message = new HttpRequestMessage(HttpMethod.Post, settings.OpenAiEndpoint);
+        message.Headers.Authorization = new AuthenticationHeaderValue("Bearer", settings.OpenAiKey);
         message.Content = new ByteArrayContent(Wire.Serialize(payload));
         message.Content.Headers.ContentType = new MediaTypeHeaderValue("application/json");
         using var call = Wire.Timeout(token, settings.ProviderTimeout);
@@ -287,27 +272,28 @@ internal sealed class InterviewRuntime(Settings settings, IHttpClientFactory cli
                 value = null;
             }
             usage.Record(value.Field("usage"));
-            if (!response.IsSuccessStatusCode || value is JsonObject envelope && envelope.ContainsKey("error"))
-                throw UpstreamError(status.Value, value.Field("error"), response);
-
-            if (value.Field("choices") is not JsonArray { Count: > 0 } choices || choices[0] is not JsonObject choice)
+            if (!response.IsSuccessStatusCode || value.Field("error") is not null)
+                throw OpenAiResponses.UpstreamError(status.Value, value.Field("error"), Wire.RetryAfter(response));
+            if (value is not JsonObject body)
                 throw new MlError("INVALID_RESPONSE");
-            if (choice.ContainsKey("error"))
-                throw UpstreamError(200, choice["error"], response);
 
-            finish = choice["finish_reason"].Text();
-            var completion = choice["message"] as JsonObject;
-            var refusal = completion?["refusal"];
-            if (finish == "content_filter" || refusal.IsTrue() || !string.IsNullOrWhiteSpace(refusal.Text()))
-                throw new MlError("POLICY_REFUSAL");
-            if (finish == "length")
-                throw new MlError("OUTPUT_TRUNCATED");
-            if (finish != "stop" || completion is null || !completion.TryGetPropertyValue("content", out var content) ||
-                completion.TryGetPropertyValue("role", out var role) && role.Text() != "assistant")
-                throw new MlError("INVALID_RESPONSE");
-            if (content is null || content.Text() is { } text && string.IsNullOrWhiteSpace(text))
-                throw new MlError("EMPTY_RESPONSE");
-            return content.Text() ?? throw new MlError("INVALID_RESPONSE");
+            try
+            {
+                var content = OpenAiResponses.FinalText(body);
+                finish = "stop";
+                return content;
+            }
+            catch (MlError error)
+            {
+                finish = error.Code switch
+                {
+                    "ML_OUTPUT_TRUNCATED" => "length",
+                    "ML_POLICY_REFUSAL" => "content_filter",
+                    "ML_EMPTY_RESPONSE" => "stop",
+                    _ => null
+                };
+                throw;
+            }
         }
         catch (HttpRequestException error)
         {
@@ -325,45 +311,11 @@ internal sealed class InterviewRuntime(Settings settings, IHttpClientFactory cli
         finally
         {
             log.LogInformation(
-                "operation={Operation} correlation_id={CorrelationId} model={Model} provider={Provider} attempt={Attempt} http_status={Status} finish_reason={Finish} latency_ms={Latency}",
-                state.Name, state.Correlation, settings.Model, settings.Provider, state.Attempts.Count,
+                "operation={Operation} correlation_id={CorrelationId} model={Model} provider=openai attempt={Attempt} http_status={Status} finish_reason={Finish} latency_ms={Latency}",
+                state.Name, state.Correlation, settings.Model, state.Attempts.Count,
                 status, finish is "stop" or "length" or "content_filter" or "error" or "tool_calls" ? finish : null,
                 Stopwatch.GetElapsedTime(started).TotalMilliseconds);
         }
-    }
-
-    private static readonly HashSet<string> Auth = ["invalid_api_key", "authentication_error", "permission_denied",
-        "access_denied", "region_not_supported", "country_not_supported", "provider_access_denied"];
-    private static readonly HashSet<string> Quota = ["insufficient_quota", "quota_exceeded", "insufficient_credits",
-        "insufficient_balance", "billing_hard_limit_reached", "payment_required"];
-    private static readonly HashSet<string> Config = ["model_not_found", "invalid_model", "invalid_provider",
-        "invalid_request_error", "unsupported_parameter", "unsupported_model", "no_endpoints_found"];
-    private static readonly HashSet<string> ConfigParams =
-        ["model", "provider", "response_format", "temperature", "reasoning", "route", "endpoint"];
-
-    private static MlError UpstreamError(int status, JsonNode? error, HttpResponseMessage response)
-    {
-        var code = error.Field("code");
-        var type = error.Field("type").Text()?.ToLowerInvariant();
-        var signal = code.Text()?.ToLowerInvariant();
-        var statuses = new HashSet<int> { status };
-        if (code.IsInteger() && code.Number() is >= 400 and <= 599)
-            statuses.Add((int)code.Number()!.Value);
-        else if (signal is { Length: 3 } && int.TryParse(signal, NumberStyles.None, CultureInfo.InvariantCulture, out var upstream)
-            && upstream is >= 400 and <= 599)
-            statuses.Add(upstream);
-        bool Has(HashSet<string> list) => list.Contains(type ?? "") || list.Contains(signal ?? "");
-        if (Has(Auth) || statuses.Overlaps([401, 403]))
-            return new MlError("PROVIDER_AUTH_ERROR");
-        if (Has(Quota) || statuses.Contains(402))
-            return new MlError("PROVIDER_QUOTA_EXCEEDED");
-        if (Has(Config) || statuses.Overlaps([400, 404, 422]) && ConfigParams.Contains(error.Field("param").Text() ?? ""))
-            return new MlError("PROVIDER_CONFIG_ERROR");
-        if (statuses.Overlaps([408, 504]))
-            return new MlError("TIMEOUT");
-        if (statuses.Contains(429))
-            return new MlError("RATE_LIMITED", Wire.RetryAfter(response));
-        return new MlError(statuses.Any(number => number >= 500) ? "UNAVAILABLE" : "INVALID_RESPONSE");
     }
 
     private static bool EvaluationMatches(JsonObject request, JsonObject output)
@@ -466,9 +418,9 @@ internal sealed class InterviewRuntime(Settings settings, IHttpClientFactory cli
 
         internal void Record(JsonNode? usage)
         {
-            Prompt = Tokens(usage.Field("prompt_tokens"));
-            Completion = Tokens(usage.Field("completion_tokens"));
-            Reasoning = Tokens(usage.Field("completion_tokens_details").Field("reasoning_tokens"));
+            Prompt = Tokens(usage.Field("input_tokens"));
+            Completion = Tokens(usage.Field("output_tokens"));
+            Reasoning = Tokens(usage.Field("output_tokens_details").Field("reasoning_tokens"));
         }
 
         private static BigInteger? Tokens(JsonNode? value) =>
@@ -485,7 +437,7 @@ internal sealed class MlError(string code, int? retryAfter = null, string? issue
     {
         ["INVALID_INPUT"] = new(422, "Invalid ML request"),
         ["NOTHING_TO_EVALUATE"] = new(422, "No candidate answer to evaluate"),
-        ["PROVIDER_NOT_CONFIGURED"] = new(503, "OPENROUTER_API_KEY is not configured"),
+        ["PROVIDER_NOT_CONFIGURED"] = new(503, "OPENAI_API_KEY is not configured"),
         ["PROVIDER_AUTH_ERROR"] = new(503, "ML provider access denied"),
         ["PROVIDER_QUOTA_EXCEEDED"] = new(503, "ML provider quota exceeded"),
         ["PROVIDER_CONFIG_ERROR"] = new(503, "Invalid ML provider configuration"),

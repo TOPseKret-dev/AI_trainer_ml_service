@@ -2,8 +2,8 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, Request
 
-from app.api.dependencies import get_openrouter_client
-from app.clients.openrouter import OpenRouterClient
+from app.api.dependencies import get_openai_client
+from app.clients.openai import OpenAIClient
 from app.schemas.evaluator import EvaluatorRequest, EvaluatorResponse
 from app.schemas.meta import EvaluatorErrorResponse
 from app.services import evaluator as service
@@ -19,6 +19,6 @@ router = APIRouter(tags=["evaluator"])
 async def evaluate(
     request: EvaluatorRequest,
     http_request: Request,
-    client: Annotated[OpenRouterClient, Depends(get_openrouter_client)],
+    client: Annotated[OpenAIClient, Depends(get_openai_client)],
 ) -> EvaluatorResponse:
     return await service.evaluate_answer(request, client, http_request.state.generation_context)

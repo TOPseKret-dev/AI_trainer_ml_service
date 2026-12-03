@@ -79,7 +79,8 @@ class Provider:
         return f"http://127.0.0.1:{self.server.server_port}"
 
     def wait_calls(self, count):
-        for _ in range(500):
+        deadline = time.monotonic() + 25
+        while time.monotonic() < deadline:
             if len(self.calls) >= count:
                 return
             time.sleep(0.01)
@@ -105,6 +106,7 @@ def provider_env(provider, state, overrides):
         for key, value in os.environ.items()
         if not key.startswith(
             (
+                "OPENAI_",
                 "OPENROUTER_",
                 "ASR_",
                 "QUESTIONGEN_",
@@ -117,12 +119,11 @@ def provider_env(provider, state, overrides):
         )
     }
     env.update(
-        OPENROUTER_API_KEY="fixture-interview",
-        OPENROUTER_BASE_URL=provider.url + "/api/v1",
+        OPENAI_API_KEY="fixture-interview",
+        OPENAI_BASE_URL=provider.url + "/api/v1",
         ASR_GROQ_API_KEY="fixture-groq",
         ASR_GROQ_BASE_URL=provider.url + "/openai/v1",
         QUESTIONGEN_API_KEY="fixture-questiongen",
-        QUESTIONGEN_BASE_URL=provider.url + "/api/v1",
         QUESTIONGEN_STATE_DIR=str(state),
         ML_FIXTURE_PROVIDER=provider.url,
         ML_SHUTDOWN_TIMEOUT_SECONDS="3",
@@ -258,7 +259,7 @@ def host(tmp_path):
                     part
                     for key in env
                     if key.startswith(
-                        ("OPENROUTER_", "ASR_", "QUESTIONGEN_", "LLM_", "ML_", "Logging__")
+                        ("OPENAI_", "ASR_", "QUESTIONGEN_", "LLM_", "ML_", "Logging__")
                     )
                     for part in ("-e", key)
                 ],

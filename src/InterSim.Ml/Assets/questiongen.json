@@ -1,20 +1,25 @@
 {
   "version": "autonomous-2.1",
   "policy": {
+    "planner": {
+      "model": "gpt-6.2-sol",
+      "input_usd_per_million": 2.0,
+      "output_usd_per_million": 10.0
+    },
     "writer": {
-      "model": "anthropic/claude-sonnet-5.5",
-      "input_usd_per_million": 2.5,
-      "output_usd_per_million": 12.0
+      "model": "gpt-6-luna",
+      "input_usd_per_million": 0.1,
+      "output_usd_per_million": 0.5
     },
     "fallback_writer": {
-      "model": "google/gemini-3.8-flash",
-      "input_usd_per_million": 1.0,
-      "output_usd_per_million": 5.0
+      "model": "gpt-6-luna",
+      "input_usd_per_million": 0.1,
+      "output_usd_per_million": 0.5
     },
     "reviewer": {
-      "model": "openai/gpt-5.6-luna",
-      "input_usd_per_million": 0.5,
-      "output_usd_per_million": 2.5
+      "model": "gpt-6.2-sol",
+      "input_usd_per_million": 2.0,
+      "output_usd_per_million": 10.0
     },
     "plan_slots": true,
     "semantic_deduplication": true,
@@ -23,8 +28,9 @@
     "call_timeout_seconds": 90,
     "max_rounds": 3,
     "attempts_per_stage": 2,
-    "writer_tokens": 9000,
-    "reviewer_tokens": 4000,
+    "planner_tokens": 8192,
+    "writer_tokens": 12288,
+    "reviewer_tokens": 8192,
     "max_request_bytes": 180000
   },
   "zero": "Нет ни одного корректно раскрытого существенного элемента требований уровня 2: ответ отсутствует, не относится к критерию или полностью неверен.",
@@ -74,6 +80,45 @@
           "targets"
         ],
         "title": "GenerationPlan",
+        "type": "object"
+      },
+      "provider_schema": {
+        "$defs": {
+          "PlanTarget": {
+            "additionalProperties": false,
+            "properties": {
+              "intent": {
+                "maxLength": 600,
+                "minLength": 15,
+                "type": "string"
+              },
+              "boundaries": {
+                "maxLength": 600,
+                "minLength": 10,
+                "type": "string"
+              }
+            },
+            "required": [
+              "intent",
+              "boundaries"
+            ],
+            "type": "object"
+          }
+        },
+        "additionalProperties": false,
+        "properties": {
+          "targets": {
+            "items": {
+              "$ref": "#/$defs/PlanTarget"
+            },
+            "maxItems": 10,
+            "minItems": 1,
+            "type": "array"
+          }
+        },
+        "required": [
+          "targets"
+        ],
         "type": "object"
       }
     },
@@ -245,6 +290,153 @@
         ],
         "title": "Candidate",
         "type": "object"
+      },
+      "provider_schema": {
+        "$defs": {
+          "Anchor": {
+            "additionalProperties": false,
+            "properties": {
+              "score": {
+                "maximum": 2,
+                "minimum": 0,
+                "type": "integer"
+              },
+              "description": {
+                "maxLength": 1500,
+                "minLength": 5,
+                "type": "string"
+              }
+            },
+            "required": [
+              "score",
+              "description"
+            ],
+            "type": "object"
+          },
+          "Criterion": {
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "description": {
+                "maxLength": 500,
+                "minLength": 10,
+                "type": "string"
+              },
+              "grade_configs": {
+                "items": {
+                  "$ref": "#/$defs/CriterionGradeConfig"
+                },
+                "maxItems": 3,
+                "minItems": 1,
+                "type": "array"
+              }
+            },
+            "required": [
+              "id",
+              "description",
+              "grade_configs"
+            ],
+            "type": "object"
+          },
+          "CriterionGradeConfig": {
+            "additionalProperties": false,
+            "properties": {
+              "grade": {
+                "enum": [
+                  "Junior",
+                  "Middle",
+                  "Senior"
+                ],
+                "type": "string"
+              },
+              "weight": {
+                "exclusiveMinimum": 0,
+                "maximum": 10,
+                "type": "number"
+              },
+              "anchors": {
+                "items": {
+                  "$ref": "#/$defs/Anchor"
+                },
+                "maxItems": 3,
+                "minItems": 3,
+                "type": "array"
+              }
+            },
+            "required": [
+              "grade",
+              "weight",
+              "anchors"
+            ],
+            "type": "object"
+          },
+          "Reference": {
+            "additionalProperties": false,
+            "properties": {
+              "grade": {
+                "enum": [
+                  "Junior",
+                  "Middle",
+                  "Senior"
+                ],
+                "type": "string"
+              },
+              "reference_answer": {
+                "maxLength": 10000,
+                "minLength": 30,
+                "type": "string"
+              }
+            },
+            "required": [
+              "grade",
+              "reference_answer"
+            ],
+            "type": "object"
+          }
+        },
+        "additionalProperties": false,
+        "properties": {
+          "text": {
+            "maxLength": 2000,
+            "minLength": 20,
+            "type": "string"
+          },
+          "skills": {
+            "items": {
+              "maxLength": 200,
+              "minLength": 1,
+              "type": "string"
+            },
+            "maxItems": 4,
+            "minItems": 1,
+            "type": "array"
+          },
+          "criteria": {
+            "items": {
+              "$ref": "#/$defs/Criterion"
+            },
+            "maxItems": 4,
+            "minItems": 1,
+            "type": "array"
+          },
+          "grade_configs": {
+            "items": {
+              "$ref": "#/$defs/Reference"
+            },
+            "maxItems": 3,
+            "minItems": 1,
+            "type": "array"
+          }
+        },
+        "required": [
+          "text",
+          "skills",
+          "criteria",
+          "grade_configs"
+        ],
+        "type": "object"
       }
     },
     "review": {
@@ -358,6 +550,101 @@
         ],
         "title": "Review",
         "type": "object"
+      },
+      "provider_schema": {
+        "$defs": {
+          "Defect": {
+            "additionalProperties": false,
+            "properties": {
+              "severity": {
+                "enum": [
+                  "minor",
+                  "major",
+                  "critical"
+                ],
+                "type": "string"
+              },
+              "path": {
+                "maxLength": 200,
+                "minLength": 1,
+                "type": "string"
+              },
+              "explanation": {
+                "maxLength": 1500,
+                "minLength": 1,
+                "type": "string"
+              },
+              "required_change": {
+                "maxLength": 1500,
+                "minLength": 1,
+                "type": "string"
+              }
+            },
+            "required": [
+              "severity",
+              "path",
+              "explanation",
+              "required_change"
+            ],
+            "type": "object"
+          },
+          "ReviewChecks": {
+            "additionalProperties": false,
+            "properties": {
+              "factual_correctness": {
+                "type": "boolean"
+              },
+              "scope_alignment": {
+                "type": "boolean"
+              },
+              "grade_fit": {
+                "type": "boolean"
+              },
+              "rubric_alignment": {
+                "type": "boolean"
+              },
+              "reference_completeness": {
+                "type": "boolean"
+              },
+              "distinctness": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "factual_correctness",
+              "scope_alignment",
+              "grade_fit",
+              "rubric_alignment",
+              "reference_completeness",
+              "distinctness"
+            ],
+            "type": "object"
+          }
+        },
+        "additionalProperties": false,
+        "properties": {
+          "checks": {
+            "$ref": "#/$defs/ReviewChecks"
+          },
+          "defects": {
+            "items": {
+              "$ref": "#/$defs/Defect"
+            },
+            "maxItems": 20,
+            "type": "array"
+          },
+          "summary": {
+            "maxLength": 1500,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "checks",
+          "defects",
+          "summary"
+        ],
+        "type": "object"
       }
     },
     "distinct": {
@@ -470,6 +757,101 @@
           "summary"
         ],
         "title": "Review",
+        "type": "object"
+      },
+      "provider_schema": {
+        "$defs": {
+          "Defect": {
+            "additionalProperties": false,
+            "properties": {
+              "severity": {
+                "enum": [
+                  "minor",
+                  "major",
+                  "critical"
+                ],
+                "type": "string"
+              },
+              "path": {
+                "maxLength": 200,
+                "minLength": 1,
+                "type": "string"
+              },
+              "explanation": {
+                "maxLength": 1500,
+                "minLength": 1,
+                "type": "string"
+              },
+              "required_change": {
+                "maxLength": 1500,
+                "minLength": 1,
+                "type": "string"
+              }
+            },
+            "required": [
+              "severity",
+              "path",
+              "explanation",
+              "required_change"
+            ],
+            "type": "object"
+          },
+          "ReviewChecks": {
+            "additionalProperties": false,
+            "properties": {
+              "factual_correctness": {
+                "type": "boolean"
+              },
+              "scope_alignment": {
+                "type": "boolean"
+              },
+              "grade_fit": {
+                "type": "boolean"
+              },
+              "rubric_alignment": {
+                "type": "boolean"
+              },
+              "reference_completeness": {
+                "type": "boolean"
+              },
+              "distinctness": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "factual_correctness",
+              "scope_alignment",
+              "grade_fit",
+              "rubric_alignment",
+              "reference_completeness",
+              "distinctness"
+            ],
+            "type": "object"
+          }
+        },
+        "additionalProperties": false,
+        "properties": {
+          "checks": {
+            "$ref": "#/$defs/ReviewChecks"
+          },
+          "defects": {
+            "items": {
+              "$ref": "#/$defs/Defect"
+            },
+            "maxItems": 20,
+            "type": "array"
+          },
+          "summary": {
+            "maxLength": 1500,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "checks",
+          "defects",
+          "summary"
+        ],
         "type": "object"
       }
     }

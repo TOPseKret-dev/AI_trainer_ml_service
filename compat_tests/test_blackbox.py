@@ -84,16 +84,35 @@ BANK = {
 
 def completion(value, finish="stop", usage=None):
     text = json.dumps(value, ensure_ascii=False) if isinstance(value, dict) else value
+    status = "incomplete" if finish == "length" else "completed"
     return Reply(
         {
-            "choices": [{"finish_reason": finish, "message": {"content": text}}],
+            "status": status,
+            "error": None,
+            "incomplete_details": {"reason": "max_output_tokens"} if finish == "length" else None,
+            "output": [
+                {"type": "reasoning", "summary": []},
+                {
+                    "type": "message",
+                    "role": "assistant",
+                    "status": "completed",
+                    "phase": "commentary",
+                    "content": [{"type": "output_text", "text": "Commentary is ignored."}],
+                },
+                {
+                    "type": "message",
+                    "role": "assistant",
+                    "status": "completed",
+                    "phase": "final_answer",
+                    "content": [{"type": "output_text", "text": text}] if text is not None else [],
+                },
+            ],
             "usage": usage
             if usage is not None
             else {
-                "prompt_tokens": 23,
-                "completion_tokens": 7,
-                "completion_tokens_details": {"reasoning_tokens": 0},
-                "cost": 0.01,
+                "input_tokens": 23,
+                "output_tokens": 7,
+                "output_tokens_details": {"reasoning_tokens": 0},
             },
         }
     )
@@ -198,8 +217,8 @@ def test_surface_and_readiness(host, provider):
 def test_readiness_without_key_and_hard_limit(host, provider):
     upstream = provider()
     with (
-        host("python", upstream, OPENROUTER_API_KEY="") as python,
-        host("csharp", upstream, OPENROUTER_API_KEY="") as csharp,
+        host("python", upstream, OPENAI_API_KEY="") as python,
+        host("csharp", upstream, OPENAI_API_KEY="") as csharp,
     ):
         assert comparable(python.request("GET", "/health/ready")) == comparable(
             csharp.request("GET", "/health/ready")
@@ -259,10 +278,8 @@ def test_malformed_bodies(host, provider):
         ),
     ],
 )
-@pytest.mark.parametrize(
-    "profile", [("deepseek/deepseek-v4.1-flash", "deepinfra/fp8"), ("qwen/qwen3.5-27b", "alibaba")]
-)
-def test_llm_success_and_exact_provider_payload(host, provider, path, payload, outcome, profile):
+@pytest.mark.parametrize("effort", ["low", "medium"])
+def test_llm_success_and_exact_provider_payload(host, provider, path, payload, outcome, effort):
     response, reference, candidate = differential(
         host,
         provider,
@@ -270,10 +287,18 @@ def test_llm_success_and_exact_provider_payload(host, provider, path, payload, o
         path,
         json=payload,
         replies=[completion(outcome)],
-        env={"OPENROUTER_MODEL": profile[0], "OPENROUTER_PROVIDER": profile[1]},
+        env={"OPENAI_REASONING_EFFORT": effort},
     )
     assert response.status_code == 200
     assert parse_calls(reference) == parse_calls(candidate)
+    endpoint, authorization, body = parse_calls(candidate)[0]
+    assert endpoint == "/api/v1/responses"
+    assert authorization == "Bearer fixture-interview"
+    assert body["model"] == "gpt-6.2-sol"
+    assert body["store"] is False
+    assert body["input"][0]["role"] == "developer"
+    assert body["text"]["format"]["strict"] is True
+    assert body["max_output_tokens"] == (4096 if path == INTERVIEW_PATH else 12288)
     schema(path.split("/")[-1], "output").validate(response.json())
 
 
@@ -313,23 +338,38 @@ def test_semantic_repair(host, provider, invalid):
             "ML_PROVIDER_QUOTA_EXCEEDED",
             503,
         ),
-        (Reply({"error": {"param": "response_format"}}, 400), "ML_PROVIDER_CONFIG_ERROR", 503),
+        (Reply({"error": {"param": "text.format"}}, 400), "ML_PROVIDER_CONFIG_ERROR", 503),
         (Reply({}, 429, {"Retry-After": "9"}), "ML_RATE_LIMITED", 503),
         (Reply({}, 503), "ML_UNAVAILABLE", 503),
         (Reply({}, 504), "ML_TIMEOUT", 504),
         (
-            Reply({"choices": [{"error": {"code": "429"}}]}, headers={"Retry-After": "2"}),
+            Reply({"error": {"code": "rate_limit_exceeded"}}, headers={"Retry-After": "2"}),
             "ML_RATE_LIMITED",
             503,
         ),
-        (Reply({"choices": [{"finish_reason": "content_filter"}]}), "ML_POLICY_REFUSAL", 422),
         (
-            Reply({"choices": [{"finish_reason": "stop", "message": {"refusal": "test"}}]}),
+            Reply({"status": "incomplete", "incomplete_details": {"reason": "content_filter"}}),
             "ML_POLICY_REFUSAL",
             422,
         ),
-        (Reply({"choices": [{}]}), "ML_INVALID_RESPONSE", 502),
-        (Reply({"choices": []}), "ML_INVALID_RESPONSE", 502),
+        (
+            Reply(
+                {
+                    "status": "completed",
+                    "output": [
+                        {
+                            "type": "message",
+                            "role": "assistant",
+                            "content": [{"type": "refusal", "refusal": "test"}],
+                        }
+                    ],
+                }
+            ),
+            "ML_POLICY_REFUSAL",
+            422,
+        ),
+        (Reply({"status": "completed", "output": [{}]}), "ML_INVALID_RESPONSE", 502),
+        (Reply({"status": "queued", "output": []}), "ML_INVALID_RESPONSE", 502),
     ],
 )
 def test_provider_failure_matrix(host, provider, reply, code, expected):
@@ -726,7 +766,7 @@ def test_interrupted_checkpoint_crosses_runtime_boundary(
 def test_concurrent_interview_requests_keep_independent_usage(host, provider):
     upstream = provider(
         [
-            completion(FOLLOW_UP, usage={"prompt_tokens": 23, "completion_tokens": 7}),
+            completion(FOLLOW_UP, usage={"input_tokens": 23, "output_tokens": 7}),
         ]
         * 12
     )
@@ -797,3 +837,39 @@ def test_generation_partial_retains_draft_and_unverified_candidate(host, provide
     assert result["rejected_candidates"][0]["quality_status"] == "unverified"
     assert result["metrics"]["calls"] == 5
     assert parse_calls(baseline) == parse_calls(port)
+
+
+@pytest.mark.parametrize("quota", [True, False])
+def test_question_generation_distinguishes_quota_from_rate_limit(host, provider, quota):
+    error = {"code": "insufficient_quota" if quota else "rate_limit_exceeded"}
+    calls = [Reply({"error": error}, 429)]
+    if not quota:
+        calls.extend([completion(PLAN), completion(CANDIDATE), completion(REVIEW)])
+    response, baseline, candidate = differential(
+        host, provider, "POST", QGEN_PATH, replies=calls, json=request_id()
+    )
+    result = response.json()
+    schema("question_generation", "output").validate(result)
+    assert result["metrics"]["calls"] == len(calls)
+    assert result["metrics"]["reserved_uncertain_usd"] == 0
+    assert parse_calls(baseline) == parse_calls(candidate)
+    if quota:
+        assert result["status"] == "failed"
+        assert result["metrics"]["cost_usd"] == 0
+        assert "http_429" in {item["code"] for item in result["warnings"]}
+    else:
+        assert result["status"] == "completed"
+        assert result["metrics"]["cost_usd"] == pytest.approx(0.000261375)
+
+
+def test_question_generation_content_filter_stops_without_another_attempt(host, provider):
+    refusal = Reply({"status": "incomplete", "incomplete_details": {"reason": "content_filter"}})
+    response, baseline, candidate = differential(
+        host, provider, "POST", QGEN_PATH, replies=[refusal], json=request_id()
+    )
+    result = response.json()
+    assert result["status"] == "failed"
+    assert result["metrics"]["calls"] == 1
+    assert result["metrics"]["reserved_uncertain_usd"] > 0
+    assert {"policy_refusal", "cost_uncertain"} <= {item["code"] for item in result["warnings"]}
+    assert parse_calls(baseline) == parse_calls(candidate)

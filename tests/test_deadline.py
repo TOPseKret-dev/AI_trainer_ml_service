@@ -2,8 +2,9 @@ import asyncio
 import json
 
 import httpx
+from conftest import completion_response
 
-from app.clients.openrouter import OpenRouterClient
+from app.clients.openai import OpenAIClient
 from app.schemas.interviewer import InterviewerRequest
 from app.services.interviewer import generate_interviewer_turn
 from app.settings import Settings
@@ -49,14 +50,11 @@ def test_repair_shares_the_original_deadline(interviewer_payload):
                 if len(calls) == 1
                 else json.dumps({"action": "complete", "message": None})
             )
-            return httpx.Response(
-                200,
-                json={"choices": [{"message": {"content": content}, "finish_reason": "stop"}]},
-            )
+            return completion_response(content)
 
         settings = Settings(
             _env_file=None,
-            openrouter_api_key="unit-test-placeholder",
+            openai_api_key="unit-test-placeholder",
             llm_request_timeout_seconds=0.25,
         )
         async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as http:
@@ -65,7 +63,7 @@ def test_repair_shares_the_original_deadline(interviewer_payload):
             try:
                 await generate_interviewer_turn(
                     InterviewerRequest.model_validate(interviewer_payload),
-                    OpenRouterClient(http, settings),
+                    OpenAIClient(http, settings),
                 )
             except ProviderTimeout:
                 pass

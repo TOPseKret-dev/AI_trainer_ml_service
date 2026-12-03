@@ -55,49 +55,33 @@
       "title": "InterviewerLLMResult",
       "type": "object"
     },
-    "deepinfra/fp8": {
-      "instruction": "Верни только один непустой JSON-объект. Обязательные поля и форма: {\"action\":\"complete\",\"message\":null}. Это пример формы, значения рассчитай для текущего диалога. Не возвращай {}, [], null или Markdown.",
-      "format": {
-        "type": "json_schema",
-        "json_schema": {
-          "name": "InterviewerLLMResult",
-          "strict": true,
-          "schema": {
-            "additionalProperties": false,
-            "properties": {
-              "action": {
-                "enum": [
-                  "follow_up",
-                  "complete"
-                ],
-                "type": "string"
-              },
-              "message": {
-                "anyOf": [
-                  {
-                    "minLength": 1,
-                    "type": "string"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ]
-              }
+    "provider_schema": {
+      "additionalProperties": false,
+      "properties": {
+        "action": {
+          "enum": [
+            "follow_up",
+            "complete"
+          ],
+          "type": "string"
+        },
+        "message": {
+          "anyOf": [
+            {
+              "minLength": 1,
+              "type": "string"
             },
-            "required": [
-              "action",
-              "message"
-            ],
-            "type": "object"
-          }
+            {
+              "type": "null"
+            }
+          ]
         }
-      }
-    },
-    "alibaba": {
-      "instruction": "Верни ровно один JSON-объект согласно следующей JSON Schema. Значение верхнего уровня не может быть null или массивом. Если поле допускает null, сохрани это поле внутри объекта.\nJSON Schema:\n{\"additionalProperties\": false, \"oneOf\": [{\"properties\": {\"action\": {\"const\": \"follow_up\"}, \"message\": {\"type\": \"string\"}}}, {\"properties\": {\"action\": {\"const\": \"complete\"}, \"message\": {\"type\": \"null\"}}}], \"properties\": {\"action\": {\"enum\": [\"follow_up\", \"complete\"], \"title\": \"Action\", \"type\": \"string\"}, \"message\": {\"anyOf\": [{\"minLength\": 1, \"pattern\": \"\\\\S\", \"type\": \"string\"}, {\"type\": \"null\"}], \"title\": \"Message\"}}, \"required\": [\"action\", \"message\"], \"title\": \"InterviewerLLMResult\", \"type\": \"object\"}",
-      "format": {
-        "type": "json_object"
-      }
+      },
+      "required": [
+        "action",
+        "message"
+      ],
+      "type": "object"
     }
   },
   "evaluator": {
@@ -242,93 +226,77 @@
       "title": "EvaluatorLLMResult",
       "type": "object"
     },
-    "deepinfra/fp8": {
-      "instruction": "Верни только один непустой JSON-объект. Обязательные поля и форма: {\"criteria\":[{\"criterion_id\":\"<ID из рубрики>\",\"score\":0,\"status\":\"absent\",\"comment\":\"<объяснение>\",\"evidence\":[]}],\"summary\":\"<резюме>\",\"recommendations\":[]}. Это пример формы, значения рассчитай для текущего диалога. Не возвращай {}, [], null или Markdown.",
-      "format": {
-        "type": "json_schema",
-        "json_schema": {
-          "name": "EvaluatorLLMResult",
-          "strict": true,
-          "schema": {
-            "$defs": {
-              "CriterionEvaluation": {
-                "additionalProperties": false,
-                "properties": {
-                  "criterion_id": {
-                    "minLength": 1,
-                    "type": "string"
-                  },
-                  "score": {
-                    "minimum": 0,
-                    "type": "integer"
-                  },
-                  "status": {
-                    "enum": [
-                      "absent",
-                      "incorrect",
-                      "partial",
-                      "correct"
-                    ],
-                    "type": "string"
-                  },
-                  "comment": {
-                    "minLength": 1,
-                    "type": "string"
-                  },
-                  "evidence": {
-                    "items": {
-                      "minLength": 1,
-                      "type": "string"
-                    },
-                    "type": "array"
-                  }
-                },
-                "required": [
-                  "criterion_id",
-                  "score",
-                  "status",
-                  "comment",
-                  "evidence"
-                ],
-                "type": "object"
-              }
+    "provider_schema": {
+      "$defs": {
+        "CriterionEvaluation": {
+          "additionalProperties": false,
+          "properties": {
+            "criterion_id": {
+              "minLength": 1,
+              "type": "string"
             },
-            "additionalProperties": false,
-            "properties": {
-              "criteria": {
-                "items": {
-                  "$ref": "#/$defs/CriterionEvaluation"
-                },
-                "minItems": 1,
-                "type": "array"
-              },
-              "summary": {
+            "score": {
+              "minimum": 0,
+              "type": "integer"
+            },
+            "status": {
+              "enum": [
+                "absent",
+                "incorrect",
+                "partial",
+                "correct"
+              ],
+              "type": "string"
+            },
+            "comment": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "evidence": {
+              "items": {
                 "minLength": 1,
                 "type": "string"
               },
-              "recommendations": {
-                "items": {
-                  "minLength": 1,
-                  "type": "string"
-                },
-                "type": "array"
-              }
-            },
-            "required": [
-              "criteria",
-              "summary",
-              "recommendations"
-            ],
-            "type": "object"
-          }
+              "type": "array"
+            }
+          },
+          "required": [
+            "criterion_id",
+            "score",
+            "status",
+            "comment",
+            "evidence"
+          ],
+          "type": "object"
         }
-      }
-    },
-    "alibaba": {
-      "instruction": "Верни ровно один JSON-объект согласно следующей JSON Schema. Значение верхнего уровня не может быть null или массивом. Если поле допускает null, сохрани это поле внутри объекта.\nJSON Schema:\n{\"$defs\": {\"CriterionEvaluation\": {\"additionalProperties\": false, \"allOf\": [{\"else\": {\"properties\": {\"score\": {\"minimum\": 1}}}, \"if\": {\"properties\": {\"status\": {\"enum\": [\"absent\", \"incorrect\"]}}}, \"then\": {\"properties\": {\"score\": {\"const\": 0}}}}, {\"else\": {\"properties\": {\"evidence\": {\"minItems\": 1}}}, \"if\": {\"properties\": {\"status\": {\"const\": \"absent\"}}}, \"then\": {\"properties\": {\"evidence\": {\"maxItems\": 0}}}}], \"properties\": {\"criterion_id\": {\"minLength\": 1, \"pattern\": \"\\\\S\", \"title\": \"Criterion Id\", \"type\": \"string\"}, \"score\": {\"minimum\": 0, \"title\": \"Score\", \"type\": \"integer\"}, \"status\": {\"enum\": [\"absent\", \"incorrect\", \"partial\", \"correct\"], \"title\": \"Status\", \"type\": \"string\"}, \"comment\": {\"minLength\": 1, \"pattern\": \"\\\\S\", \"title\": \"Comment\", \"type\": \"string\"}, \"evidence\": {\"items\": {\"minLength\": 1, \"pattern\": \"\\\\S\", \"type\": \"string\"}, \"title\": \"Evidence\", \"type\": \"array\", \"uniqueItems\": true}}, \"required\": [\"criterion_id\", \"score\", \"status\", \"comment\", \"evidence\"], \"title\": \"CriterionEvaluation\", \"type\": \"object\"}}, \"additionalProperties\": false, \"properties\": {\"criteria\": {\"items\": {\"$ref\": \"#/$defs/CriterionEvaluation\"}, \"minItems\": 1, \"title\": \"Criteria\", \"type\": \"array\", \"uniqueItems\": true}, \"summary\": {\"minLength\": 1, \"pattern\": \"\\\\S\", \"title\": \"Summary\", \"type\": \"string\"}, \"recommendations\": {\"items\": {\"minLength\": 1, \"pattern\": \"\\\\S\", \"type\": \"string\"}, \"title\": \"Recommendations\", \"type\": \"array\"}}, \"required\": [\"criteria\", \"summary\", \"recommendations\"], \"title\": \"EvaluatorLLMResult\", \"type\": \"object\"}",
-      "format": {
-        "type": "json_object"
-      }
+      },
+      "additionalProperties": false,
+      "properties": {
+        "criteria": {
+          "items": {
+            "$ref": "#/$defs/CriterionEvaluation"
+          },
+          "minItems": 1,
+          "type": "array"
+        },
+        "summary": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "recommendations": {
+          "items": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "criteria",
+        "summary",
+        "recommendations"
+      ],
+      "type": "object"
     }
   }
 }

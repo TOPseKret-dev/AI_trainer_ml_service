@@ -18,6 +18,7 @@ from uuid import uuid4
 
 from pydantic import ValidationError
 
+from app.clients.openai import _provider_schema
 from app.question_generation import (
     GenerationRequest,
     GenerationSettings,
@@ -172,7 +173,7 @@ class ScriptedProvider:
 
 
 def payload(call):
-    return json.loads(call["messages"][-1]["content"])
+    return json.loads(call["input"][-1]["content"])
 
 
 class GenerationServiceTests(unittest.IsolatedAsyncioTestCase):
@@ -194,7 +195,7 @@ class GenerationServiceTests(unittest.IsolatedAsyncioTestCase):
                 input_usd_per_million=0.5,
                 output_usd_per_million=2.5,
             )
-            for name in ("writer", "fallback_writer", "reviewer")
+            for name in ("planner", "writer", "fallback_writer", "reviewer")
         }
         self.settings = GenerationSettings(
             **policies,
@@ -206,7 +207,7 @@ class GenerationServiceTests(unittest.IsolatedAsyncioTestCase):
         )
         # A second safety net: even an accidental real adapter invocation cannot pay.
         self.network_guard = patch(
-            "app.question_generation.provider.OpenRouterProvider.complete",
+            "app.question_generation.provider.OpenAIProvider.complete",
             side_effect=AssertionError("Network calls are forbidden in this suite"),
         )
         self.network_guard.start()
@@ -359,11 +360,11 @@ class GenerationServiceTests(unittest.IsolatedAsyncioTestCase):
             },
         )
         self.assertNotIn("CONTENT_VERDICT_SENTINEL", json.dumps(call))
-        self.assertNotEqual(call["messages"][0], provider.calls[1]["messages"][0])
+        self.assertNotEqual(call["input"][0], provider.calls[1]["input"][0])
         self.assertEqual(call["model"], self.settings.reviewer.model)
-        self.assertEqual(call["max_tokens"], self.settings.reviewer_tokens)
+        self.assertEqual(call["max_output_tokens"], self.settings.reviewer_tokens)
         self.assertEqual(
-            call["response_format"]["json_schema"]["schema"], Review.model_json_schema()
+            call["text"]["format"]["schema"], _provider_schema(Review.model_json_schema())
         )
         self.assertEqual(result.questions[0].generation.distinctness_review, distinct_pass)
         self.assertIn("bank_context_incomplete", self.codes(result))
@@ -478,10 +479,8 @@ class GenerationServiceTests(unittest.IsolatedAsyncioTestCase):
                 self.assertIn("distinctness", json.dumps(feedback))
                 self.assertEqual(retry, original)
                 self.assertEqual(provider.calls[3]["model"], self.settings.reviewer.model)
-                self.assertEqual(
-                    provider.calls[3]["response_format"]["json_schema"]["name"], "Review"
-                )
-                self.assertEqual(provider.calls[2]["messages"][0], provider.calls[3]["messages"][0])
+                self.assertEqual(provider.calls[3]["text"]["format"]["name"], "Review")
+                self.assertEqual(provider.calls[2]["input"][0], provider.calls[3]["input"][0])
 
     async def test_distinct_prompt_excludes_common_rubric_instructions_and_explains_projection(
         self,
@@ -493,7 +492,7 @@ class GenerationServiceTests(unittest.IsolatedAsyncioTestCase):
             self.request(existing_questions=self.distinct_bank())
         )
         self.assertEqual(result.status, "completed")
-        system = provider.calls[2]["messages"][0]["content"]
+        system = provider.calls[2]["input"][0]["content"]
         self.assertIn(DISTINCT, system)
         self.assertNotIn(COMMON, system)
         self.assertNotIn("Ровно три anchors", system)
@@ -501,7 +500,7 @@ class GenerationServiceTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("уже проверены другим этапом", system)
         self.assertIn("Не проверяй их наличие", system)
         for call in provider.calls[:2]:
-            self.assertIn(COMMON, call["messages"][0]["content"])
+            self.assertIn(COMMON, call["input"][0]["content"])
         self.assertEqual(
             set(payload(provider.calls[2])["candidate"]), {"text", "skills", "criteria"}
         )
@@ -591,11 +590,12 @@ class GenerationServiceTests(unittest.IsolatedAsyncioTestCase):
         self.assertAlmostEqual(result.metrics.cost_usd, 0.07)
         self.assertEqual(provider.steps, [])
         planning = provider.calls[0]
-        self.assertEqual(planning["max_tokens"], 4000)
-        self.assertEqual(planning["model"], self.settings.writer.model)
-        self.assertEqual(planning["response_format"]["json_schema"]["name"], "GenerationPlan")
+        self.assertEqual(planning["max_output_tokens"], self.settings.planner_tokens)
+        self.assertEqual(planning["model"], self.settings.planner.model)
+        self.assertEqual(planning["text"]["format"]["name"], "GenerationPlan")
         self.assertEqual(
-            planning["response_format"]["json_schema"]["schema"], GenerationPlan.model_json_schema()
+            planning["text"]["format"]["schema"],
+            _provider_schema(GenerationPlan.model_json_schema()),
         )
         self.assertEqual(payload(planning)["count"], 3)
         self.assertEqual(payload(planning)["comment"], request["comment"])
@@ -633,12 +633,14 @@ class GenerationServiceTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(result.metrics.calls, 8)
                 self.assertAlmostEqual(result.metrics.cost_usd, 0.08)
                 self.assertEqual(
-                    [c["response_format"]["json_schema"]["name"] for c in provider.calls[:3]],
+                    [c["text"]["format"]["name"] for c in provider.calls[:3]],
                     ["GenerationPlan", "GenerationPlan", "Candidate"],
                 )
                 self.assertTrue(payload(provider.calls[1])["format_errors"])
-                self.assertEqual(provider.calls[1]["max_tokens"], 4000)
-                self.assertEqual(provider.calls[1]["model"], self.settings.fallback_writer.model)
+                self.assertEqual(
+                    provider.calls[1]["max_output_tokens"], self.settings.planner_tokens
+                )
+                self.assertEqual(provider.calls[1]["model"], self.settings.planner.model)
                 self.assertEqual(provider.steps, [])
 
     async def test_failed_plan_exhausts_two_attempts_without_slot_calls(self):
@@ -655,7 +657,7 @@ class GenerationServiceTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result.metrics.calls, 2)
         self.assertAlmostEqual(result.metrics.cost_usd, 0.02)
         self.assertEqual(
-            [c["response_format"]["json_schema"]["name"] for c in provider.calls],
+            [c["text"]["format"]["name"] for c in provider.calls],
             ["GenerationPlan", "GenerationPlan"],
         )
         unused = ScriptedProvider()
@@ -692,7 +694,7 @@ class GenerationServiceTests(unittest.IsolatedAsyncioTestCase):
                 self.assertAlmostEqual(result.metrics.cost_usd, 0.03)
                 self.assertEqual(result.metrics.reserved_uncertain_usd, 0)
                 self.assertEqual(
-                    [c["response_format"]["json_schema"]["name"] for c in resumed.calls],
+                    [c["text"]["format"]["name"] for c in resumed.calls],
                     ["Candidate", "Review"],
                 )
                 self.assertEqual(payload(resumed.calls[0])["target"], plan.targets[0].model_dump())
@@ -709,16 +711,10 @@ class GenerationServiceTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result.metrics.calls, 3)
         self.assertEqual(generator.settings, defaults)
         for call, policy in zip(
-            provider.calls, (defaults.writer, defaults.writer, defaults.reviewer), strict=False
+            provider.calls, (defaults.planner, defaults.writer, defaults.reviewer), strict=False
         ):
             self.assertEqual(call["model"], policy.model)
-            self.assertEqual(
-                call["provider"]["max_price"],
-                {
-                    "prompt": policy.input_usd_per_million,
-                    "completion": policy.output_usd_per_million,
-                },
-            )
+            self.assertNotIn("provider", call)
         self.assertEqual(result.questions[0].generation.model, defaults.writer.model)
         self.assertEqual(result.questions[0].generation.reviewer_model, defaults.reviewer.model)
         self.assertIsNone(result.questions[0].generation.distinctness_review)
@@ -799,21 +795,15 @@ class GenerationServiceTests(unittest.IsolatedAsyncioTestCase):
                     provider.calls, (self.settings.writer, self.settings.reviewer), strict=False
                 ):
                     self.assertEqual(call["model"], policy.model)
-                    self.assertEqual(
-                        call["provider"]["max_price"],
-                        {
-                            "prompt": policy.input_usd_per_million,
-                            "completion": policy.output_usd_per_million,
-                        },
-                    )
+                    self.assertNotIn("provider", call)
                 self.assertTrue(all(question.generation.review.checks.model_dump().values()))
                 self.assertEqual(result.rejected_candidates, [])
                 self.assertEqual(result.metrics.calls, 2)
                 self.assertAlmostEqual(result.metrics.cost_usd, 0.02)
                 self.assertEqual(result.metrics.reserved_uncertain_usd, 0)
                 self.assertNotEqual(
-                    provider.calls[0]["model"].split("/")[0],
-                    provider.calls[1]["model"].split("/")[0],
+                    provider.calls[0]["model"],
+                    provider.calls[1]["model"],
                 )
 
     async def test_overlapping_writer_anchors_compiled_before_review_with_raw_response_preserved(
@@ -837,7 +827,7 @@ class GenerationServiceTests(unittest.IsolatedAsyncioTestCase):
 
         self.assertEqual(result.status, "completed")
         self.assertEqual(len(provider.calls), 2)
-        self.assertEqual(provider.calls[1]["response_format"]["json_schema"]["name"], "Review")
+        self.assertEqual(provider.calls[1]["text"]["format"]["name"], "Review")
         reviewed = payload(provider.calls[1])["candidate"]
         expected = copy.deepcopy(raw)
         for criterion in expected["criteria"]:
@@ -933,7 +923,7 @@ class GenerationServiceTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(result.questions[0].criteria), 1)
         self.assertEqual(result.questions[0].criteria, atomic.criteria)
         self.assertEqual(payload(provider.calls[1])["candidate"], atomic.model_dump())
-        schema = provider.calls[0]["response_format"]["json_schema"]["schema"]
+        schema = provider.calls[0]["text"]["format"]["schema"]
         self.assertEqual(schema["properties"]["criteria"]["minItems"], 1)
         self.assertEqual(schema["properties"]["criteria"]["maxItems"], 4)
         for size in (0, 5):
@@ -1029,9 +1019,9 @@ class GenerationServiceTests(unittest.IsolatedAsyncioTestCase):
 
     def test_overlong_model_ids_rejected_by_settings_before_generation(self):
         defaults = self.settings.model_dump()
-        for name in ("writer", "fallback_writer", "reviewer"):
+        for name in ("planner", "writer", "fallback_writer", "reviewer"):
             policy = defaults[name]
-            family = policy["model"].split("/")[0] + "/"
+            family = "gpt-"
             for length in (129, 130):
                 invalid = copy.deepcopy(defaults)
                 invalid[name]["model"] = family + "x" * (length - len(family))
@@ -1126,13 +1116,7 @@ class GenerationServiceTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(result.status, "completed")
                 self.assertIn("format_errors", payload(provider.calls[1]))
                 self.assertEqual(provider.calls[1]["model"], self.settings.fallback_writer.model)
-                self.assertEqual(
-                    provider.calls[1]["provider"]["max_price"],
-                    {
-                        "prompt": self.settings.fallback_writer.input_usd_per_million,
-                        "completion": self.settings.fallback_writer.output_usd_per_million,
-                    },
-                )
+                self.assertNotIn("provider", provider.calls[1])
                 self.assertEqual(result.metrics.calls, 3)
                 self.assertAlmostEqual(result.metrics.cost_usd, 0.03)
 
@@ -1321,7 +1305,7 @@ class GenerationServiceTests(unittest.IsolatedAsyncioTestCase):
             result = await self.generator(resumed, attempts_per_stage=2).generate(request)
             self.assertEqual(result.status, "completed")
             self.assertEqual(len(resumed.calls), 1)
-            self.assertEqual(resumed.calls[0]["response_format"]["json_schema"]["name"], "Review")
+            self.assertEqual(resumed.calls[0]["text"]["format"]["name"], "Review")
             self.assertEqual(result.metrics.calls, 3)
             self.assertAlmostEqual(result.metrics.cost_usd, 0.02)
             self.assertGreater(result.metrics.reserved_uncertain_usd, 0)

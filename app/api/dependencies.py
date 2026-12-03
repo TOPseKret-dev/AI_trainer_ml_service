@@ -1,7 +1,7 @@
 from fastapi import Request
 
-from app.clients.openrouter import OpenRouterClient
+from app.clients.openai import OpenAIClient
 
 
-def get_openrouter_client(request: Request) -> OpenRouterClient:
-    return request.app.state.openrouter_client
+def get_openai_client(request: Request) -> OpenAIClient:
+    return request.app.state.openai_client

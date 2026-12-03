@@ -1,6 +1,6 @@
 import logging
 
-from app.clients.openrouter import OpenRouterClient
+from app.clients.openai import OpenAIClient
 from app.errors import MLErrorCode, MLServiceError
 from app.generation import GenerationContext
 from app.prompts.evaluator import EVALUATOR_PROMPT_VERSION, EVALUATOR_SYSTEM_PROMPT
@@ -48,7 +48,7 @@ def validate_evaluation(request: EvaluatorRequest, response: EvaluatorLLMResult)
 
 async def evaluate_answer(
     request: EvaluatorRequest,
-    client: OpenRouterClient,
+    client: OpenAIClient,
     context: GenerationContext | None = None,
 ) -> EvaluatorResponse:
     context = context or GenerationContext("evaluator")
@@ -66,7 +66,6 @@ async def evaluate_answer(
         response_model=EvaluatorLLMResult,
         service="evaluator",
         prompt_version=EVALUATOR_PROMPT_VERSION,
-        temperature=0.0,
         validate=lambda response: validate_evaluation(request, response),
     )
     logger.info("function=evaluate_answer outcome=success criteria_count=%d", len(result.criteria))

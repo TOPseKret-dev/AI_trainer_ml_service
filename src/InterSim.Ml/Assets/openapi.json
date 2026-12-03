@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "InterSim ML Service",
-    "description": "OpenRouter interviewer/evaluator; Groq ASR; autonomous draft question generation. The original question-bank stub remains available for compatibility.",
+    "description": "OpenAI interviewer/evaluator; Groq ASR; autonomous draft question generation. The original question-bank stub remains available for compatibility.",
     "version": "0.2.0"
   },
   "paths": {

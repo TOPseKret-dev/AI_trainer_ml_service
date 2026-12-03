@@ -35,9 +35,7 @@ class ErrorDefinition:
 ERROR_CATALOG = {
     MLErrorCode.INVALID_INPUT: ErrorDefinition(422, "Invalid ML request"),
     MLErrorCode.NOTHING_TO_EVALUATE: ErrorDefinition(422, "No candidate answer to evaluate"),
-    MLErrorCode.PROVIDER_NOT_CONFIGURED: ErrorDefinition(
-        503, "OPENROUTER_API_KEY is not configured"
-    ),
+    MLErrorCode.PROVIDER_NOT_CONFIGURED: ErrorDefinition(503, "OPENAI_API_KEY is not configured"),
     MLErrorCode.PROVIDER_AUTH_ERROR: ErrorDefinition(503, "ML provider access denied"),
     MLErrorCode.PROVIDER_QUOTA_EXCEEDED: ErrorDefinition(503, "ML provider quota exceeded"),
     MLErrorCode.PROVIDER_CONFIG_ERROR: ErrorDefinition(503, "Invalid ML provider configuration"),

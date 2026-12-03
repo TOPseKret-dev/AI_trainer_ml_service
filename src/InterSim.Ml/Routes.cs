@@ -49,8 +49,8 @@ internal sealed class Routes(Settings settings, InterviewRuntime interview, Tran
                 return new WireResponse(OpenApi, 200);
             if (Documentation.TryGetValue(path, out var document))
                 return Results.Bytes(document, "text/html; charset=utf-8");
-            if (path == "/health/ready" && settings.OpenRouterKey.Length == 0)
-                return Wire.Result(new { detail = "OPENROUTER_API_KEY is not configured" }, 503);
+            if (path == "/health/ready" && settings.OpenAiKey.Length == 0)
+                return Wire.Result(new { detail = "OPENAI_API_KEY is not configured" }, 503);
             return Wire.Result(new { status = path == "/health/ready" ? "ready" : "ok", service = "ml-service" });
         }
         return Wire.Result(new { detail = "Not Found" }, 404);

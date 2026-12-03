@@ -4,12 +4,14 @@ import asyncio
 import json
 import re
 import time
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from decimal import Decimal
 from pathlib import Path
 from uuid import UUID, uuid4, uuid5
 
 from pydantic import ValidationError
+
+from app.clients.openai import responses_payload
 
 from .contracts import (
     Candidate,
@@ -23,7 +25,7 @@ from .journal import Journal, fingerprint
 from .prompts import VERSION, messages
 from .provider import Completion, ProviderFailure, parse_content
 from .rubric import compile_rubric
-from .settings import GenerationSettings
+from .settings import GenerationSettings, standard_cost_upper_bound
 
 
 class StopGeneration(Exception):
@@ -190,34 +192,14 @@ class _Run:
             await asyncio.gather(*[f for f in [task, cancelled] if f], return_exceptions=True)
 
     async def call(self, stage, data, schema, policy, call_key):
-        body = {
-            "model": policy.model,
-            "messages": messages(stage, data),
-            "max_tokens": (
-                4000
-                if stage == "plan"
-                else self.settings.reviewer_tokens
-                if stage in {"review", "distinct"}
-                else self.settings.writer_tokens
-            ),
-            "reasoning": {"effort": "low"},
-            "provider": {
-                "require_parameters": True,
-                "allow_fallbacks": True,
-                "max_price": {
-                    "prompt": policy.input_usd_per_million,
-                    "completion": policy.output_usd_per_million,
-                },
-            },
-            "response_format": {
-                "type": "json_schema",
-                "json_schema": {
-                    "name": schema.__name__,
-                    "strict": True,
-                    "schema": schema.model_json_schema(),
-                },
-            },
-        }
+        output_limit = (
+            self.settings.planner_tokens
+            if stage == "plan"
+            else self.settings.reviewer_tokens
+            if stage in {"review", "distinct"}
+            else self.settings.writer_tokens
+        )
+        body = responses_payload(policy.model, messages(stage, data), schema, output_limit)
         size = len(json.dumps(body, ensure_ascii=False).encode())
         if size > self.settings.max_request_bytes:
             raise StopGeneration("context_limit")
@@ -235,10 +217,7 @@ class _Run:
                 retryable=previous.get("retryable", True),
             )
         self.checkpoint()
-        reservation = (
-            Decimal(size + 1024) * Decimal(str(policy.input_usd_per_million))
-            + Decimal(body["max_tokens"]) * Decimal(str(policy.output_usd_per_million))
-        ) / Decimal(1_000_000)
+        reservation = standard_cost_upper_bound(policy, size + 1024, output_limit)
         known, uncertain = totals(self.journal)
         if known + uncertain + reservation > Decimal(str(self.settings.max_cost_usd)):
             raise StopGeneration("budget_exhausted")
@@ -275,6 +254,13 @@ class _Run:
             entry.update(status="uncertain", error="cancelled_uncertain")
             self.journal.save()
             raise
+        if (
+            result.cost_usd is None
+            and result.input_tokens is not None
+            and result.output_tokens is not None
+        ):
+            estimate = standard_cost_upper_bound(policy, result.input_tokens, result.output_tokens)
+            result = replace(result, cost_usd=float(estimate))
         entry.update(
             response=asdict(result),
             cost=result.cost_usd or 0,
@@ -287,7 +273,9 @@ class _Run:
         feedback = None
         for attempt in range(self.settings.attempts_per_stage):
             policy = (
-                self.settings.reviewer
+                self.settings.planner
+                if stage == "plan"
+                else self.settings.reviewer
                 if stage in {"review", "distinct"}
                 else (self.settings.writer if attempt == 0 else self.settings.fallback_writer)
             )
@@ -296,6 +284,8 @@ class _Run:
                 response = await self.call(
                     stage, payload, schema, policy, f"{slot}:{round_no}:{stage}:{attempt}"
                 )
+                if response.finish_reason == "content_filter":
+                    raise StopGeneration("policy_refusal")
                 if response.finish_reason != "stop":
                     raise InvalidGeneration("incomplete output: " + response.finish_reason)
                 value = schema.model_validate(parse_content(response.content))

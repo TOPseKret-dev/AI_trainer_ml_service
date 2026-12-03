@@ -1,14 +1,15 @@
 # HTTP API ML-сервиса — контракт v2 / MI-007
 
 Согласованный контракт Interviewer/Evaluator реализован в версии приложения 0.2.0.
-В Docker base URL — `http://ml-service:8001`; локально — `http://127.0.0.1:8001`.
+В Docker base URL — `http://ml-service:8001`. Примеры на порту 8001 подходят
+для прямого локального запуска. В standalone Compose замените хостовый порт на 8002.
 Запросы и ответы двух LLM-маршрутов используют `application/json` и snake_case.
 
 | Method | Path | Назначение |
 | --- | --- | --- |
 | GET | `/health` | Liveness |
 | GET | `/health/live` | Liveness |
-| GET | `/health/ready` | Непустой OpenRouter key; без inference |
+| GET | `/health/ready` | Непустой OpenAI key; без inference |
 | POST | `/api/v1/interviewer` | Диагностическое уточнение или завершение вопроса, v2 |
 | POST | `/api/v1/evaluator` | Оценка одного вопроса и его уточнений, v2 |
 | POST | `/api/v1/transcriptions` | [Groq ASR](asr.md), отдельный контракт |
@@ -211,7 +212,7 @@ JSON
 
 ## Метаданные meta
 
-`meta` формирует сервис. Основной маршрут OpenRouter использует `json_schema`.
+`meta` формирует сервис. OpenAI Responses API использует `text.format` со строгим `json_schema`.
 Предметный результат проходит строгую проверку Pydantic и доменных инвариантов
 до HTTP-ответа.
 Interviewer генерирует только action/message, Evaluator — только
@@ -219,11 +220,11 @@ criteria/summary/recommendations. Поля `meta` и `error` модель не �
 
 | Поле | Правило |
 | --- | --- |
-| `prompt_tokens` | Обязательное integer ≥ 0 или null, из usage.prompt_tokens |
-| `completion_tokens` | Обязательное integer ≥ 0 или null, из usage.completion_tokens |
-| `reasoning_tokens` | Необязательное integer ≥ 0 или null, из completion_tokens_details |
+| `prompt_tokens` | Обязательное integer ≥ 0 или null, из usage.input_tokens |
+| `completion_tokens` | Обязательное integer ≥ 0 или null, из usage.output_tokens |
+| `reasoning_tokens` | Необязательное integer ≥ 0 или null, из usage.output_tokens_details |
 | `duration_ms` | Обязательное integer ≥ 0, wall-clock всего HTTP-запроса |
-| `provider_attempts` | Обязательное integer 0..2, реально начатые OpenRouter-вызовы |
+| `provider_attempts` | Обязательное integer 0..2, реально начатые OpenAI-вызовы |
 
 Каждая метрика суммируется по исходному вызову и repair только тогда, когда её
 сообщили **все** начатые попытки. Отсутствующая или некорректная метрика даёт
@@ -243,7 +244,7 @@ Backend не должен дополнительно учитывать те ж�
 ## Ошибки и Retry-After
 
 Оба маршрута возвращают только согласованную оболочку, без `detail`, stack trace,
-сырых сообщений OpenRouter или значений невалидного input.
+сырых сообщений OpenAI или значений невалидного input.
 
 Пример HTTP 503 с заголовками `Retry-After: 10` и `X-Correlation-ID`:
 
@@ -303,15 +304,17 @@ integer 0..2 или null. Details и meta могут отсутствовать.
 Очереди LLM здесь нет; QUEUE_FULL и QUEUE_TIMEOUT поддержаны общим интерфейсом
 ошибок для будущего admission/queue слоя. Новая очередь ради этих кодов не создана.
 
-OpenRouter 401/403 → PROVIDER_AUTH_ERROR, 402 → PROVIDER_QUOTA_EXCEEDED,
+OpenAI 401/403 → PROVIDER_AUTH_ERROR, 402 → PROVIDER_QUOTA_EXCEEDED,
 429 → RATE_LIMITED, 408/504 → TIMEOUT, прочие 5xx → UNAVAILABLE.
+OpenAI `insufficient_quota` при HTTP 429 даёт PROVIDER_QUOTA_EXCEEDED.
 Подтверждённые machine codes конфигурации или `param` из известных параметров
 ML-запроса дают PROVIDER_CONFIG_ERROR. Неизвестные 4xx и повреждённая protocol
 envelope дают INVALID_RESPONSE без repair. Обычный текст error.message не
 используется для догадок о причинах.
-Ошибки внутри HTTP 200 и choices проверяются до принятия content.
-Явный refusal/content_filter не исправляется; finish_reason=length не принимается
-даже при синтаксически корректном JSON.
+Статус Responses API и поле `error` проверяются до разбора выходного текста.
+Явный `refusal` или `content_filter` завершает вызов. Ответ со статусом
+`incomplete` по причине `max_output_tokens` считается обрезанным даже
+при синтаксически корректном JSON.
 
 Корректный Retry-After из 429 нормализуется в секунды одновременно в HTTP header
 и details; поддерживаются целые секунды и HTTP-date с округлением вверх.
@@ -327,10 +330,10 @@ ML не спит в ожидании этого срока и не повтор�
 effective_budget = min(local_limit <= 55s, deadline_at - received_at_utc - 5s)
 ```
 
-Если бюджет ≤ 0, возвращается ML_TIMEOUT без OpenRouter-вызова.
+Если бюджет ≤ 0, возвращается ML_TIMEOUT без OpenAI-вызова.
 UTC deadline один раз переводится в монотонный срок от начала HTTP-запроса.
 Исходная генерация, repair, парсинг и валидация делят один бюджет. Timeout
-каждого обращения httpx ограничен оставшимся временем и OPENROUTER_TIMEOUT_SECONDS.
+каждого обращения httpx ограничен оставшимся временем и OPENAI_TIMEOUT_SECONDS.
 Перед следующим обращением и перед успешным HTTP-ответом проверяется остаток.
 duration_ms измеряется perf_counter и включает подготовку и формирование ответа.
 

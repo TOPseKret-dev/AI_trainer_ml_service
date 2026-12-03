@@ -1,209 +1,130 @@
-# Разработка и проверки
+# Разработка и проверка C# OpenAI
 
-## Разработка на C#
+## Размещение двух реализаций
 
-Для локального запуска нужны Linux, .NET SDK 10, FFmpeg/ffprobe и сборщик C
-для нативного WebRTC VAD. Приложение компилируется из `src/InterSim.Ml`, а
-`app/` и Python-тесты служат эталоном для сравнения через HTTP.
+`src/InterSim.Ml` — production-исполняемый файл ASP.NET Core.
+`app/` и `tests/` — Python-эталон OpenAI-демо, используемый для проверки
+протокола и совместимости журнала. Dockerfile собирает и запускает .NET.
+Инструменты тестирования и документация остаются за пределами runtime image.
+
+| Модуль | Назначение |
+| --- | --- |
+| `Program.cs` и `Routes.cs` | Kestrel, health, сопоставление маршрутов, middleware лимитов, OpenAPI |
+| `Settings.cs` | Привязка переменных процесса, проверка профиля, lazy-конфигурация QGen |
+| `OpenAiResponses.cs` | Общая упаковка Responses API, сбор финального текста, маппинг безопасных ошибок |
+| `InterviewRuntime.cs` | MI-007, дедлайн, учет физических попыток, repair и доменная проверка |
+| `QuestionGeneration.cs` | Этапы плана, автора, ревью, дедупликации, расчёт бюджета и интеграция транспорта |
+| `QuestionContracts.cs` и `QuestionJournal.cs` | Валидация, снимки данных, UUIDv5, state fingerprint и файловые блокировки |
+| `Transcription.cs` | Два ограничения допуска, WebM/Opus, native VAD, multipart Groq |
+| `Assets/` и `scripts/export_dotnet_contracts.py` | Снимки промптов, provider schema, OpenAPI и поставляемых страниц справки |
+
+## Сборка и запуск на рабочей машине
+
+Нужны Linux, .NET SDK 10, Python 3.12 для проверки эталона и, для запуска с
+аудио, FFmpeg/ffprobe и компилятор C. Для ASR-тестов нужна сборка FFmpeg
+с фильтром `flite` и кодеком Opus.
 
 ```bash
 dotnet restore src/InterSim.Ml --locked-mode
 dotnet build src/InterSim.Ml --no-restore
 sh scripts/build-vad.sh src/InterSim.Ml/bin/Debug/net10.0
-OPENROUTER_API_KEY=local-smoke dotnet run --project src/InterSim.Ml --no-build
+OPENAI_API_KEY=ci-placeholder-no-inference dotnet run --project src/InterSim.Ml --no-build
 ```
 
-Этот пример предназначен для локального smoke без обращения к платному API.
-Настройки приложения читаются из окружения процесса. При запуске через Docker
-Compose значения подставляются из `.env` по правилам Compose.
+Сценарий с тестовым значением ключа работает через
+`http://127.0.0.1:8001` и подходит для бесплатных проверок. Используйте
+`OPENAI_API_KEY` из защищённого окружения только для явного платного canary.
+Для OpenAI-ветки Python `pytest -m integration` выполняет платные тесты через
+Python-эталон. Сборку C# проверяйте теми же payload через HTTP запущенного
+.NET-экземпляра.
 
-Для проверки совместимости подготовьте Python-окружение ниже и выполните
-`.venv/bin/python -m pytest compat_tests -o addopts= -q`. По умолчанию тесты
-запускают Kestrel из Debug-сборки. С `ML_TEST_IMAGE=intersim-ml:local` они
-запускают собранный Docker-образ. Обе реализации получают одинаковые фикстуры
-за настоящим HTTP, без внешнего inference. Для ASR-фикстур нужна сборка FFmpeg
-с фильтром `flite`.
-
-Снимки OpenAPI, схем провайдера и промптов обновляются командой
-`.venv/bin/python -m scripts.export_dotnet_contracts` при согласованном
-изменении эталона. Шесть публичных JSON Schema хранятся в корне репозитория.
-
-## Локальное окружение эталона Python
-
-Для совпадения с Docker и CI используйте Linux и Python 3.12. Lock-файлы
-сформированы для этого окружения. Исходный проект допускает Python >= 3.11;
-на других платформах при необходимости разрешайте зависимости из pyproject.toml.
-
-Для полного набора существующих ASR-тестов нужен системный FFmpeg. На Ubuntu/Debian:
-
-```bash
-sudo apt-get update
-sudo apt-get install -y --no-install-recommends ffmpeg
-```
-
-В Docker FFmpeg уже включён в runtime-образ; CI устанавливает его перед pytest.
+## Эталонные и сравнительные тесты
 
 ```bash
 python3.12 -m venv .venv
 .venv/bin/python -m pip install --require-hashes -r requirements-dev.lock
-cp .env.example .env
-.venv/bin/python -m uvicorn app.main:app --reload --host 127.0.0.1 --port 8001
-```
-
-При существующем `.env` сохраняйте его значения. Без OpenRouter-ключа приложение
-стартует: liveness, документация и заглушки работают; readiness и LLM-вызовы
-возвращают 503. Interviewer hard limit работает без ключа.
-В Docker Compose ключ обязателен уже на этапе проверки конфигурации.
-
-PyCharm: interpreter `.venv/bin/python`, target Module `uvicorn`, parameters
-`app.main:app --reload --host 127.0.0.1 --port 8001`, working directory — корень
-проекта. Локальные `.idea`, `.vscode`, venv и `.env` исключены из Git и Docker.
-
-## Проверки
-
-```bash
-.venv/bin/python -m pytest
 .venv/bin/python -m app.contracts --check
 .venv/bin/ruff check .
 .venv/bin/ruff format --check .
+.venv/bin/python -m pytest
+.venv/bin/python -m pytest compat_tests -o addopts= -q
 ```
 
-Обычный pytest исключает marker `integration`, даже если ключ есть в environment
-или `.env`. HTTP transport заменяется MockTransport; реального inference нет.
-Платные smoke-тесты запускаются только явно:
+Два набора независимы. Первый проверяет Python-эталон и по умолчанию
+исключает метку `integration`. Второй запускает Python ASGI и C# Kestrel на
+разных loopback-портах. Оба получают ответы одного типа от локальных заглушек
+OpenAI и Groq. Проверяются точные исходящие payload, ошибки, заголовки,
+`null` и 0 в meta, настоящее multipart-аудио, перегрузка, отмена и запись
+журнала. Проверки завершённых и прерванных заданий используют один каталог
+по очереди в Python и C# для проверки replay между реализациями.
+
+| Переменная тестов | Назначение |
+| --- | --- |
+| `ML_TEST_DOTNET` | Явный путь к `dotnet`. По умолчанию используется `PATH` |
+| `ML_TEST_DLL` | Путь к сборке C#. По умолчанию Debug `net10.0` |
+| `ML_TEST_IMAGE` | Если задана, C# запускается из указанного Docker-образа |
+
+Чтобы проверить release image в условиях, близких к deployment, используйте:
 
 ```bash
-.venv/bin/python -m pytest -m integration
+docker build --platform linux/amd64 -t intersim-ml:csharp-openai-ci .
+ML_TEST_IMAGE=intersim-ml:csharp-openai-ci .venv/bin/python -m pytest compat_tests -o addopts= -q
 ```
 
-Три runtime-теста выполняют до шести inference calls с учётом repair:
-follow-up, завершение вопроса через complete/null и оценка ответа. Четвёртый
-тест нового генератора выполняет один пакет из одного вопроса с бюджетом $0.35
-и отдельным временным журналом. Его можно запустить отдельно:
+Контейнеры тестов запускаются изолированно по порту и каталогу. На Linux
+их тестовый UID совпадает с текущим пользователем, чтобы Python и контейнерный
+C# могли по очереди проверять один private volume. Production UID 1000 отдельно
+проверяется на штатном Compose.
+
+## Обновление снимков и схем
+
+Публичный OpenAPI поставляется снимком эталона. Изменения промптов, модели
+provider-формата и поведения валидаторов проверяйте дифференциальными тестами.
+Изменение публичных DTO согласовывайте с Core.
 
 ```bash
-.venv/bin/python -m pytest -m integration tests/test_question_generation_live.py
-```
-Структурная валидация и mock-тесты не измеряют качество реальной модели,
-нейтральность follow-up или устойчивость к prompt injection. Для этих свойств
-нужен отдельный контрольный набор и реальные прогоны.
-
-После запуска контейнера `python3 scripts/smoke.py` проверяет liveness,
-readiness, OpenAPI и жёсткий лимит Interviewer. Этот smoke не вызывает модель.
-Для другого адреса используйте `--base-url http://host:port`.
-
-## Обновление зависимостей
-
-`pyproject.toml` — источник допустимых зависимостей. `requirements.lock` содержит
-только runtime, `requirements-dev.lock` — тот же runtime и инструменты разработки.
-Оба файла содержат версии и хеши, коммитятся вместе с изменением зависимостей.
-Не редактируйте отдельные хеши вручную.
-
-В окружении Python 3.12 с установленным dev lock:
-
-```bash
-.venv/bin/python -m piptools compile --generate-hashes --strip-extras --no-annotate \
-  --no-build-isolation --no-emit-index-url --no-emit-trusted-host \
-  --output-file requirements.lock pyproject.toml
-.venv/bin/python -m piptools compile --generate-hashes --allow-unsafe --strip-extras \
-  --no-annotate --no-build-isolation --no-emit-index-url --no-emit-trusted-host \
-  --constraint requirements.lock --extra dev --output-file requirements-dev.lock pyproject.toml
+.venv/bin/python -m app.contracts --check
+.venv/bin/python -m scripts.export_dotnet_contracts
+git diff -- src/InterSim.Ml/Assets
 ```
 
-Без `--upgrade` сохраняются подходящие существующие pins. Для запланированного
-обновления добавьте `--upgrade` или `--upgrade-package <package>` к первой команде,
-затем пересоберите dev lock. Флаг `--allow-unsafe` нужен pip-tools для включения
-его зависимостей pip/setuptools в dev lock с обязательными хешами.
+Снимок `interview.json` содержит отдельные полные схемы и проекции для OpenAI.
+`questiongen.json` включает модельные политики и те же два представления
+структурированных схем. Python-экспорт делает проекцию один раз по правилам
+демо и позволяет контролировать изменения в ревью. Точный JSON внутренних
+запросов участвует в хешировании журнала QGen.
 
-Проверьте установку в чистом venv, pytest, lint, Docker build и smoke.
-Базовый Docker digest обновляется отдельно с теми же проверками.
+## Полная CI-сборка и публикация
 
-## Устройство кода
+`.github/workflows/ci.yml` запускается на push в `rewrite/csharp-openai`.
+В обоих репозиториях сначала выполняются Python lint, проверка шести схем,
+эталонные тесты и сравнение снимков. Следующие шаги собирают Docker image,
+запускают Compose, проверяют health и Docker DNS, non-root, read-only
+filesystem, VAD, приватный том и HTTP-паритет всех маршрутов.
 
-- `app/api` — маршруты, загрузка аудио и dependency injection.
-- `app/schemas` — Pydantic v2, запрет неизвестных полей, проверки связанных значений.
-- `app/services` — orchestration, общий deadline, repair и доменная валидация.
-- `app/clients/openrouter.py` — транспорт, фиксированный маршрут, схема генерации и usage.
-- `app/prompts` — версии и полные тексты инструкций Interviewer/Evaluator.
-- `app/settings.py` — environment и локальный `.env`; ключ представлен `SecretStr`.
-- `app/question_generation` — самостоятельный движок черновиков, каталог, review,
-  резервирование расходов и атомарные журналы.
-- `app/services/question_generation.py` и `app/question_generation_http.py` —
-  HTTP-граница, безопасные ошибки, admission и отмена при disconnect.
+Публикация выполняется после проверок. Workflow собирает образ из
+`git archive` того же SHA, маркирует OCI revision, публикует версионный
+тег, проверяет registry digest и скачивает образ по digest. На скачанном
+образе запускается Compose smoke. Тег канала `csharp-openai` обновляется
+после успешной проверки скачанного образа. В итогах workflow указаны тег,
+канал и digest.
 
-Общий httpx.AsyncClient создаётся в lifespan и закрывается при остановке.
-Два system messages содержат инструкции и trusted configuration. Dialogue
-сохраняет порядок: candidate → user, interviewer → assistant. Interviewer не
-получает reference_answer. При repair в trusted message добавляются только
-сгенерированные кодом нарушения контракта, без недоверенного результата модели.
+| Git-источник | GHCR пакет |
+| --- | --- |
+| `intersim-org/intersim-ml` | `ghcr.io/intersim-org/intersim-ml` |
+| `TOPseKret-dev/AI_trainer_ml_service` | `ghcr.io/topsekret-dev/ai_trainer_ml_service` |
 
-В v2 `InterviewerLLMResult` / `EvaluatorLLMResult` содержат только предметный
-результат. `InterviewerResponse` / `EvaluatorResponse` добавляют обязательную meta.
-`app/generation.py` хранит один монотонный deadline и UsageAccumulator;
-`app/http_contract.py` измеряет HTTP wall-clock, отменяет работу при disconnect
-и формирует безопасные ошибки только для двух LLM endpoints.
-Deadline, метрики и error envelope не включаются в trusted configuration.
-OpenRouter получает `json_schema` со `strict: true` на маршруте DeepInfra.
-Схема генерации содержит обязательные поля, типы и enum предметного результата.
-Условные связи, уникальность, ограничения строк и предметные правила проверяет
-Python по полной модели. Отдельная system-инструкция показывает форму ответа.
-Реплики кандидата идут в диалоге, а `meta` и `error` формирует сервис.
+У каждого workflow свой `GITHUB_TOKEN` с правом записи в пакет своего
+репозитория только в задаче публикации. Реестры собирают собственные digest,
+поскольку OCI source label у каждого репозитория свой. Сверяйте метку revision
+с одним и тем же Git SHA.
 
-Шесть схем в корне (четыре MI-007 и две генератора) генерируются
-`python -m app.contracts`; флаг `--check`
-проверяет отсутствие расхождений. Снимки схем коммитятся вместе с моделями.
-JSON Schema validator установлен только в dev lock. Каждый HTTP-ответ двух
-маршрутов в обычных тестах проверяется по опубликованной output schema.
+## Живые проверки
 
-Evaluator проверяет anchors, точный набор criterion_id, согласованность статуса
-и score, а также дословное наличие evidence в реплике candidate. Релевантность
-цитат и содержательную оценку определяет модель. Никаких общих числовых оценок
-пользователя, БД или хранения сессий в сервисе нет.
-
-Основной маршрут — `deepseek/deepseek-v4.1-flash` + `deepinfra/fp8`.
-Явная конфигурация `qwen/qwen3.5-27b` + `alibaba` использует прежний `json_object`.
-В обоих случаях отключены reasoning и fallback. Температуры Interviewer/Evaluator —
-0.2/0.0. Смена пары требует отдельной проверки поддержки параметров и прогона
-контрольных примеров.
-
-Ответ провайдера передаётся в валидатор как получен. Синтаксические ошибки JSON,
-массивы, `null` и выдуманные цитаты требуют повторной генерации. При
-`finish_reason=length` результат считается обрезанным. В repair уходит один запрос
-с указанием категории нарушения. При повторной ошибке формы сервис возвращает
-`ML_SCHEMA_ERROR`. В логах есть `validation_issue`. Исходный текст модели, цитаты
-и детали Pydantic в логи или дополнительную инструкцию не попадают.
-
-В сравнении на восстановленных входах Qwen/Alibaba вернул валидный результат
-с первой попытки в 2 из 8 случаев с `json_object`. В четырёх случаях `content`
-содержал `null` при HTTP 200 и `finish_reason=stop`. Сокращение инструкции о
-формате дало 1 из 8. На одной и той же подвыборке из шести входов Qwen с
-`json_object` прошёл 1 из 6 через Alibaba и 6 из 6 через DeepInfra. При отключении
-`response_format` на Alibaba прошли 5 из 6, одна оценка содержала недословную
-цитату. Это наблюдение о связке модели, провайдера и режима вывода. Внутренний
-механизм сбоя по результатам запросов определить нельзя.
-В старом режиме `json_schema` OpenRouter вернул HTTP 502 при отклонении
-`uniqueItems` на маршруте Alibaba во всех четырёх пробах Evaluator.
-Строгая схема задаёт форму. Точную принадлежность цитаты реплике кандидата всё
-равно проверяет приложение. [Руководство OpenRouter по structured output](https://openrouter.ai/blog/structured-output-llm/).
-
-В повторном прогоне через FastAPI DeepSeek V4 Flash на Fireworks прошёл 67 из 70
-запросов. Оставшиеся три отказа относились к одному и тому же диалогу, для которого
-модель приписывала кандидату отсутствующие в его репликах цитаты. DeepSeek V4.1
-Flash на DeepInfra с уточнённым промптом Evaluator прошёл 70 из 70 запросов с первой
-попытки: 52 восстановленных запроса, 12 повторов проблемных случаев и 6 синтетических
-проверок. Медиана составила 1,29 с для Interviewer и 4,16 с для Evaluator. Расход по
-OpenRouter usage составил $0,01465. Проверка подтверждает формат и предметные
-инварианты на этой выборке. Полная разметка смыслового качества ответов не проводилась.
-
-## Что проверяет CI
-
-Workflow `.github/workflows/ci.yml` устанавливает dev lock, запускает lint,
-форматирование и unit tests, собирает production-образ, поднимает Compose,
-проверяет HTTP, Docker DNS, UID и read-only filesystem. Ключ для CI — фиктивный;
-модель не вызывается. Compose-проект CI изолирован и удаляется в конце job.
-Ручной запуск на `main` репозитория организации с `publish_image=true` после
-успешных проверок публикует версию образа в GHCR. Обновлением сервера занимается
-оператор. [Инструкция по обновлению](deployment.md#обновление-и-откат).
-Зелёный CI и readiness подтверждают локальную работоспособность, но не доступность
-или соблюдение формата ответа внешним провайдером. Перед выкладкой изменений
-LLM-транспорта отдельно запускайте три opt-in integration-теста.
+Рабочий ключ OpenAI и сетевой доступ обязательны для платных canary.
+Для короткой проверки запускайте Interviewer на одном синтетическом ответе,
+переход `complete` по явному отказу кандидата и Evaluator на рубрике с
+дословной цитатой. Для QGen используйте отдельное тестовое задание с одним
+черновиком, budget `0.35` и deadline `180`. Вторая отправка с тем же payload
+и UUID проверяет возврат записанного результата. Живой Groq требует отдельный
+ключ и валидный тестовый WebM/Opus. [Эксплуатационный canary](deployment.md#готовность-и-платный-canary) · [HTTP-примеры](api.md)

@@ -1,8 +1,8 @@
-name: intersim-ml
+name: intersim-ml-csharp-openai
 
 services:
   ml-service:
-    image: ${ML_IMAGE:-intersim-ml:local}
+    image: ${ML_IMAGE:-intersim-ml:csharp-openai-local}
     build:
       context: .
       dockerfile: Dockerfile
@@ -17,11 +17,13 @@ services:
       - no-new-privileges:true
     environment:
       ASR_GROQ_API_KEY: ${ASR_GROQ_API_KEY:-}
-      OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:?Set OPENROUTER_API_KEY in .env}
-      OPENROUTER_BASE_URL: ${OPENROUTER_BASE_URL:-https://openrouter.ai/api/v1}
-      OPENROUTER_MODEL: ${OPENROUTER_MODEL:-deepseek/deepseek-v4.1-flash}
-      OPENROUTER_PROVIDER: ${OPENROUTER_PROVIDER:-deepinfra/fp8}
-      OPENROUTER_TIMEOUT_SECONDS: ${OPENROUTER_TIMEOUT_SECONDS:-55}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:?Set OPENAI_API_KEY in .env}
+      OPENAI_BASE_URL: ${OPENAI_BASE_URL:-https://api.openai.com/v1}
+      OPENAI_MODEL: ${OPENAI_MODEL:-gpt-6.2-sol}
+      OPENAI_REASONING_EFFORT: ${OPENAI_REASONING_EFFORT:-low}
+      OPENAI_INTERVIEWER_MAX_OUTPUT_TOKENS: ${OPENAI_INTERVIEWER_MAX_OUTPUT_TOKENS:-4096}
+      OPENAI_EVALUATOR_MAX_OUTPUT_TOKENS: ${OPENAI_EVALUATOR_MAX_OUTPUT_TOKENS:-12288}
+      OPENAI_TIMEOUT_SECONDS: ${OPENAI_TIMEOUT_SECONDS:-55}
       LLM_REQUEST_TIMEOUT_SECONDS: ${LLM_REQUEST_TIMEOUT_SECONDS:-55}
       QUESTIONGEN_STATE_DIR: /var/lib/intersim/question-generation
       QUESTIONGEN_API_KEY: ${QUESTIONGEN_API_KEY:-}
@@ -29,11 +31,14 @@ services:
       QUESTIONGEN_POLICY__MAX_COST_USD: ${QUESTIONGEN_POLICY__MAX_COST_USD:-1.0}
       QUESTIONGEN_POLICY__DEADLINE_SECONDS: ${QUESTIONGEN_POLICY__DEADLINE_SECONDS:-900}
       QUESTIONGEN_POLICY__CALL_TIMEOUT_SECONDS: ${QUESTIONGEN_POLICY__CALL_TIMEOUT_SECONDS:-90}
+      QUESTIONGEN_POLICY__PLANNER_TOKENS: ${QUESTIONGEN_POLICY__PLANNER_TOKENS:-8192}
+      QUESTIONGEN_POLICY__WRITER_TOKENS: ${QUESTIONGEN_POLICY__WRITER_TOKENS:-12288}
+      QUESTIONGEN_POLICY__REVIEWER_TOKENS: ${QUESTIONGEN_POLICY__REVIEWER_TOKENS:-8192}
       ML_CONCURRENCY: ${ML_CONCURRENCY:-32}
       ML_SHUTDOWN_TIMEOUT_SECONDS: ${ML_SHUTDOWN_TIMEOUT_SECONDS:-60}
       ML_LOG_LEVEL: ${ML_LOG_LEVEL:-info}
     ports:
-      - "127.0.0.1:${ML_HOST_PORT:-8001}:8001"
+      - "127.0.0.1:${ML_HOST_PORT:-8002}:8001"
     expose:
       - "8001"
     volumes:
@@ -52,7 +57,7 @@ services:
 
 networks:
   intersim_internal:
-    name: ${ML_NETWORK_NAME:-intersim-ml}
+    name: ${ML_NETWORK_NAME:-intersim-ml-csharp-openai}
 
 volumes:
   questiongen_state:

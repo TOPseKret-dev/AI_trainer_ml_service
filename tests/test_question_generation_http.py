@@ -14,7 +14,7 @@ from test_questiongen_engine import candidate, review
 
 from app.api.routes.question_generation import get_question_generation_service
 from app.main import app
-from app.question_generation import OpenRouterProvider
+from app.question_generation import OpenAIProvider
 from app.question_generation.settings import GenerationSettings
 from app.question_generation_http import ERRORS, PATH, WIRE_LIMIT
 from app.schemas.question_generation import QuestionGenerationErrorCode as Code
@@ -37,13 +37,20 @@ def check_contract(response):
         assert "detail" not in response.json()
 
 
-def completion(value, *, cost=0.01):
+def completion(value):
     text = value.model_dump_json() if hasattr(value, "model_dump_json") else json.dumps(value)
     return httpx.Response(
         200,
         json={
-            "choices": [{"finish_reason": "stop", "message": {"content": text}}],
-            "usage": {"cost": cost},
+            "status": "completed",
+            "output": [
+                {
+                    "type": "message",
+                    "role": "assistant",
+                    "content": [{"type": "output_text", "text": text}],
+                }
+            ],
+            "usage": {"input_tokens": 1000, "output_tokens": 1000},
         },
     )
 
@@ -73,7 +80,7 @@ class FakeRouter:
             ),
         )
         self.service = QuestionGenerationService(
-            OpenRouterProvider("question-generation-test-key", client=self.http), self.config
+            OpenAIProvider("question-generation-test-key", client=self.http), self.config
         )
 
     def respond(self, request):
@@ -112,7 +119,7 @@ def test_full_http_generation_and_durable_idempotency(
     assert result["questions"][0]["status"] == "draft"
     assert result["questions"][0]["grades"] == ["Middle", "Senior"]
     assert result["metrics"]["calls"] == 2
-    assert result["metrics"]["cost_usd"] == 0.02
+    assert result["metrics"]["cost_usd"] == 0.013125
     assert result["metrics"]["reserved_uncertain_usd"] == 0
     assert len(generation_router.calls) == 2
     root = generation_router.config.state_dir
@@ -327,9 +334,9 @@ def test_materials_and_comments_remain_untrusted_user_data(
     generation_payload["materials"] = [{"id": "test-source", "text": injection}]
     assert generation_client.post(PATH, json=generation_payload).status_code == 200
     for call in generation_router.calls:
-        assert call["messages"][0]["role"] == "system"
-        assert injection not in call["messages"][0]["content"]
-        assert call["messages"][1]["role"] == "user"
+        assert call["input"][0]["role"] == "developer"
+        assert injection not in call["input"][0]["content"]
+        assert call["input"][1]["role"] == "user"
 
 
 def test_capacity_and_same_id_locks_survive_other_service_instances(
@@ -371,7 +378,7 @@ def test_capacity_and_same_id_locks_survive_other_service_instances(
                 await first
             await asyncio.wait_for(cancelled.wait(), 2)
             # Cancellation releases both admission and provider/library locks.
-            generation_router.service.generator.provider = OpenRouterProvider(
+            generation_router.service.generator.provider = OpenAIProvider(
                 "question-generation-test-key", client=generation_router.http
             )
             fresh = await http.post(PATH, json={**generation_payload, "request_id": str(uuid4())})
@@ -405,13 +412,23 @@ def test_default_planner_and_separate_generation_models(
     assert result["status"] == "completed"
     assert result["metrics"]["calls"] == 3
     calls = generation_router.calls
-    assert [c["response_format"]["json_schema"]["name"] for c in calls] == [
+    assert [c["text"]["format"]["name"] for c in calls] == [
         "GenerationPlan",
         "Candidate",
         "Review",
     ]
-    assert calls[0]["model"] == "anthropic/claude-sonnet-5.5"
-    assert calls[-1]["model"] == "openai/gpt-5.6-luna"
+    assert [call["model"] for call in calls] == ["gpt-6.2-sol", "gpt-6-luna", "gpt-6.2-sol"]
+    assert [call["max_output_tokens"] for call in calls] == [8192, 12288, 8192]
+
+
+def test_compose_token_limits_load_as_integer_settings(monkeypatch):
+    monkeypatch.setenv("QUESTIONGEN_POLICY__PLANNER_TOKENS", "8192")
+    monkeypatch.setenv("QUESTIONGEN_POLICY__WRITER_TOKENS", "13312")
+    monkeypatch.setenv("QUESTIONGEN_POLICY__REVIEWER_TOKENS", "8192")
+    config = QuestionGenerationConfig(_env_file=None)
+    assert config.policy.planner_tokens == 8192
+    assert config.policy.writer_tokens == 13312
+    assert config.policy.reviewer_tokens == 8192
 
 
 def test_partial_result_keeps_accepted_drafts(

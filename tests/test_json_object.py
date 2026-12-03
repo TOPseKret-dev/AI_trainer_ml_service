@@ -2,13 +2,11 @@ import json
 
 import pytest
 
-from app.settings import Settings
-
 
 @pytest.mark.parametrize("operation", ["interviewer", "evaluator"])
 @pytest.mark.parametrize("kind", ["empty-array", "wrapped-object", "null"])
 @pytest.mark.parametrize("repair_succeeds", [False, True])
-def test_json_mode_preserves_result_validation_and_single_repair(
+def test_structured_outputs_still_validate_and_allow_one_repair(
     client,
     mock_router,
     interviewer_payload,
@@ -19,13 +17,6 @@ def test_json_mode_preserves_result_validation_and_single_repair(
     kind,
     repair_succeeds,
 ):
-    """Reproduce Alibaba's HTTP-200 arrays without accepting or unwrapping them."""
-    mock_router.client.settings = Settings(
-        _env_file=None,
-        openrouter_api_key="unit-test-placeholder",
-        openrouter_model="qwen/qwen3.5-27b",
-        openrouter_provider="alibaba",
-    )
     payload = interviewer_payload if operation == "interviewer" else evaluator_payload
     valid = interviewer_result if operation == "interviewer" else evaluator_result
     invalid = {"empty-array": [], "wrapped-object": [valid], "null": None}[kind]
@@ -35,7 +26,7 @@ def test_json_mode_preserves_result_validation_and_single_repair(
 
     assert response.status_code == (200 if repair_succeeds else 502)
     assert len(mock_router.calls) == 2
-    assert all(call["response_format"] == {"type": "json_object"} for call in mock_router.calls)
+    assert all(call["text"]["format"]["strict"] is True for call in mock_router.calls)
     result = response.json()
     assert result["meta"]["provider_attempts"] == 2
     if repair_succeeds:
@@ -90,7 +81,7 @@ def test_incomplete_or_invalid_content_requires_provider_repair(
     assert response.status_code == 200
     assert response.json()["meta"]["provider_attempts"] == 2
     assert len(mock_router.calls) == 2
-    correction = mock_router.calls[1]["messages"][3]["content"]
+    correction = mock_router.calls[1]["input"][2]["content"]
     assert "ML_SCHEMA_ERROR" in correction
     assert "незавершённая" not in correction
     assert "нельзя" not in correction

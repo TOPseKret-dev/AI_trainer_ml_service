@@ -6,8 +6,8 @@ request per operation; no automatic retry or model fallback.
 
 ## Configuration
 
-Set `ASR_GROQ_API_KEY` in `.env` or the deployment environment. Local settings
-read `.env`; Compose forwards the key to ML. Never commit the file.
+Set `ASR_GROQ_API_KEY` in the Compose `.env` or the C# process environment.
+Compose forwards the key to ML. Keep the file private.
 An absent key disables ASR with `ASR_NOT_CONFIGURED`; other endpoints still run.
 Local runs require `ffmpeg` and `ffprobe` on PATH; the Docker image installs them.
 Use one service replica. The admission counter, upload byte budget and processing slots are process-local.
@@ -105,7 +105,7 @@ Provider reference: https://console.groq.com/docs/speech-to-text
 
 ## Verification
 
-Run `python -m pytest` and `ruff check .` in the project environment. ASR tests
+Run `python -m pytest` for the Python reference and `python -m pytest compat_tests -o addopts= -q` for HTTP comparison with C#. ASR tests
 mock the provider transport and exercise validation, queue saturation, deadlines,
 provider failures and cancellation. Decoder tests generate real WebM/Opus with
 ffmpeg and check silence, duration and invalid input. Existing non-ASR tests run
@@ -114,10 +114,10 @@ approved test recording; keep recordings and secrets out of git.
 
 ## Deployment checks and verification record (2026-11-16)
 
-Before deployment, retain the server's existing OPENROUTER_API_KEY and add
+Before deployment, retain the server's configured OPENAI_API_KEY and add
 ASR_GROQ_API_KEY to its private `.env` (mode 0600). Both files and keys must stay
 outside Git and the image. Do not replace the server configuration with the
-local test configuration. Compose requires OPENROUTER_API_KEY for the existing
+local test configuration. Compose requires OPENAI_API_KEY for the existing
 LLM routes and readiness; ASR itself uses only the Groq key.
 
 Use one worker and one replica, the default 512 MiB memory and 128 MiB `/tmp`

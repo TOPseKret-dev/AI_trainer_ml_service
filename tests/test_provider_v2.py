@@ -35,12 +35,25 @@ from pydantic import SecretStr
         (200, {"error": {"code": 504}}, "ML_TIMEOUT"),
         (200, {"error": {"code": 502}}, "ML_UNAVAILABLE"),
         (200, {"error": {"code": "unknown", "message": "quota exceeded"}}, "ML_INVALID_RESPONSE"),
-        (200, {"choices": [{"error": {"code": 429}}]}, "ML_RATE_LIMITED"),
-        (200, {"choices": [{"finish_reason": "unknown"}]}, "ML_INVALID_RESPONSE"),
-        (200, {"choices": [{"finish_reason": "content_filter"}]}, "ML_POLICY_REFUSAL"),
+        (200, {"status": "failed", "error": {"code": "rate_limit_exceeded"}}, "ML_RATE_LIMITED"),
+        (200, {"status": "unknown", "output": []}, "ML_INVALID_RESPONSE"),
         (
             200,
-            {"choices": [{"finish_reason": "stop", "message": {"refusal": "refused"}}]},
+            {"status": "incomplete", "incomplete_details": {"reason": "content_filter"}},
+            "ML_POLICY_REFUSAL",
+        ),
+        (
+            200,
+            {
+                "status": "completed",
+                "output": [
+                    {
+                        "type": "message",
+                        "role": "assistant",
+                        "content": [{"type": "refusal", "refusal": "refused"}],
+                    }
+                ],
+            },
             "ML_POLICY_REFUSAL",
         ),
     ],
@@ -88,9 +101,9 @@ def invalid_generation(kind):
     reply = completion_response("not JSON")
     data = json.loads(reply.content)
     if kind == "empty":
-        data["choices"][0]["message"]["content"] = None
+        data["output"] = []
     elif kind == "truncated":
-        data["choices"][0].update(finish_reason="length", message={"content": "{}"})
+        data.update(status="incomplete", incomplete_details={"reason": "max_output_tokens"})
     return httpx.Response(200, json=data)
 
 
@@ -108,12 +121,12 @@ def test_only_repairable_generation_errors_get_one_repair(
     assert response.json()["meta"]["prompt_tokens"] == 240
     assert response.json()["meta"]["completion_tokens"] == 60
     first, second = mock_router.calls
-    for field in ["model", "provider", "temperature", "response_format", "reasoning"]:
+    for field in ["model", "text", "max_output_tokens", "reasoning", "store"]:
         assert first[field] == second[field]
-    assert first["messages"][:3] == second["messages"][:3]
-    assert first["messages"][3:] == second["messages"][4:]
-    assert second["messages"][3]["role"] == "system"
-    assert "not JSON" not in second["messages"][3]["content"]
+    assert first["input"][:2] == second["input"][:2]
+    assert first["input"][2:] == second["input"][3:]
+    assert second["input"][2]["role"] == "developer"
+    assert "not JSON" not in second["input"][2]["content"]
 
 
 @pytest.mark.parametrize(
@@ -162,18 +175,18 @@ def test_repair_reports_actual_second_error_and_keeps_unknown_usage(
     [
         (
             {
-                "prompt_tokens": 7,
-                "completion_tokens": 3,
-                "completion_tokens_details": {"reasoning_tokens": 1},
+                "input_tokens": 7,
+                "output_tokens": 3,
+                "output_tokens_details": {"reasoning_tokens": 1},
             },
             (7, 3, 1),
         ),
         (None, (None, None, None)),
         ([], (None, None, None)),
-        ({"prompt_tokens": 0, "completion_tokens": 0}, (0, 0, None)),
-        ({"prompt_tokens": 8}, (8, None, None)),
-        ({"prompt_tokens": True, "completion_tokens": -1}, (None, None, None)),
-        ({"prompt_tokens": "1", "completion_tokens": 1.5}, (None, None, None)),
+        ({"input_tokens": 0, "output_tokens": 0}, (0, 0, None)),
+        ({"input_tokens": 8}, (8, None, None)),
+        ({"input_tokens": True, "output_tokens": -1}, (None, None, None)),
+        ({"input_tokens": "1", "output_tokens": 1.5}, (None, None, None)),
     ],
 )
 def test_usage_is_factual_and_missing_values_are_unknown(
@@ -197,22 +210,22 @@ def test_usage_is_factual_and_missing_values_are_unknown(
     "first_usage,second_usage,expected",
     [
         (
-            {"prompt_tokens": 10, "completion_tokens": 3},
-            {"prompt_tokens": 20, "completion_tokens": 5},
+            {"input_tokens": 10, "output_tokens": 3},
+            {"input_tokens": 20, "output_tokens": 5},
             (30, 8, None),
         ),
-        (None, {"prompt_tokens": 20, "completion_tokens": 5}, (None, None, None)),
-        ({"prompt_tokens": 10}, {"prompt_tokens": 20, "completion_tokens": 5}, (30, None, None)),
+        (None, {"input_tokens": 20, "output_tokens": 5}, (None, None, None)),
+        ({"input_tokens": 10}, {"input_tokens": 20, "output_tokens": 5}, (30, None, None)),
         (
             {
-                "prompt_tokens": 10,
-                "completion_tokens": 3,
-                "completion_tokens_details": {"reasoning_tokens": 1},
+                "input_tokens": 10,
+                "output_tokens": 3,
+                "output_tokens_details": {"reasoning_tokens": 1},
             },
             {
-                "prompt_tokens": 20,
-                "completion_tokens": 5,
-                "completion_tokens_details": {"reasoning_tokens": 2},
+                "input_tokens": 20,
+                "output_tokens": 5,
+                "output_tokens_details": {"reasoning_tokens": 2},
             },
             (30, 8, 3),
         ),
@@ -250,7 +263,7 @@ def test_usage_survives_error_in_http_200_envelope(client, mock_router, intervie
             200,
             json={
                 "error": {"code": 429},
-                "usage": {"prompt_tokens": 10, "completion_tokens": 2},
+                "usage": {"input_tokens": 10, "output_tokens": 2},
             },
         )
     )
@@ -260,7 +273,7 @@ def test_usage_survives_error_in_http_200_envelope(client, mock_router, intervie
 
 
 def test_unconfigured_provider_has_zero_started_attempts(client, mock_router, interviewer_payload):
-    mock_router.client.settings.openrouter_api_key = SecretStr("")
+    mock_router.client.settings.openai_api_key = SecretStr("")
     response = client.post("/api/v1/interviewer", json=interviewer_payload)
     assert response.json()["error"]["code"] == "ML_PROVIDER_NOT_CONFIGURED"
     assert response.json()["meta"]["provider_attempts"] == 0
@@ -289,7 +302,7 @@ def test_permanent_provider_cause_is_not_hidden_by_transient_code(
 def test_model_cannot_supply_its_own_meta(
     client, mock_router, interviewer_payload, interviewer_result
 ):
-    bad = {**interviewer_result, "meta": {"prompt_tokens": 0}}
+    bad = {**interviewer_result, "meta": {"input_tokens": 0}}
     mock_router.queue(bad, bad)
     response = client.post("/api/v1/interviewer", json=interviewer_payload)
     assert response.status_code == 502
@@ -308,5 +321,5 @@ def test_llm_models_preserve_full_validation_without_http_fields():
         assert set(schema["required"]) == set(schema["properties"])
         for forbidden in ['"meta"', '"error"']:
             assert forbidden not in encoded
-    # json_object affects only upstream generation, not our published validation.
+    # The upstream schema projection preserves full local validation.
     assert '"uniqueItems": true' in json.dumps(EvaluatorLLMResult.model_json_schema())

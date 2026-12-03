@@ -15,8 +15,8 @@ pytestmark = pytest.mark.integration
 
 
 def test_question_generation_live(tmp_path, monkeypatch):
-    if not Settings().openrouter_api_key.get_secret_value().strip():
-        pytest.skip("OPENROUTER_API_KEY is not configured")
+    if not Settings().openai_api_key.get_secret_value().strip():
+        pytest.skip("OPENAI_API_KEY is not configured")
     monkeypatch.setenv("QUESTIONGEN_STATE_DIR", str(tmp_path / "jobs"))
     monkeypatch.setenv("QUESTIONGEN_POLICY__MAX_COST_USD", "0.35")
     monkeypatch.setenv("QUESTIONGEN_POLICY__DEADLINE_SECONDS", "180")
@@ -43,7 +43,7 @@ def test_question_generation_live(tmp_path, monkeypatch):
         assert result.metrics.cost_usd > 0
 
         async def forbidden(*_):
-            raise AssertionError("Idempotent replay must not call OpenRouter")
+            raise AssertionError("Idempotent replay must not call OpenAI")
 
         provider = app.state.question_generation_service.generator.provider
         monkeypatch.setattr(provider, "complete", forbidden)

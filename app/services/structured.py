@@ -6,7 +6,7 @@ from typing import TypeVar
 
 from pydantic import BaseModel, ValidationError
 
-from app.clients.openrouter import OpenRouterClient
+from app.clients.openai import OpenAIClient
 from app.errors import MLErrorCode, MLServiceError, ProviderTimeout
 from app.generation import GenerationContext
 from app.schemas.common import DialogueMessage
@@ -61,13 +61,12 @@ def build_messages(
 
 async def generate_structured(
     *,
-    client: OpenRouterClient,
+    client: OpenAIClient,
     context: GenerationContext,
     messages: list[dict[str, str]],
     response_model: type[ResponseT],
     service: str,
     prompt_version: str,
-    temperature: float,
     validate: Callable[[ResponseT], None] | None = None,
 ) -> ResponseT:
     guard = asyncio.timeout(context.remaining())
@@ -80,7 +79,6 @@ async def generate_structured(
                 response_model=response_model,
                 service=service,
                 prompt_version=prompt_version,
-                temperature=temperature,
                 validate=validate,
             )
     except TimeoutError:
@@ -93,13 +91,12 @@ async def generate_structured(
 
 async def _generate_attempts(
     *,
-    client: OpenRouterClient,
+    client: OpenAIClient,
     context: GenerationContext,
     messages: list[dict[str, str]],
     response_model: type[ResponseT],
     service: str,
     prompt_version: str,
-    temperature: float,
     validate: Callable[[ResponseT], None] | None,
 ) -> ResponseT:
     for attempt_number in (1, 2):
@@ -114,7 +111,6 @@ async def _generate_attempts(
             content = await client.complete(
                 messages=messages,
                 response_model=response_model,
-                temperature=temperature,
                 context=context,
             )
             context.remaining()
@@ -162,14 +158,13 @@ async def _generate_attempts(
         finally:
             metadata = context.usage.attempts[-1] if len(context.usage.attempts) > before else None
             logger.info(
-                "service=%s model=%s provider=%s prompt_version=%s correlation_id=%s "
+                "service=%s model=%s provider=openai prompt_version=%s correlation_id=%s "
                 "attempt=%d provider_attempts=%d latency_ms=%.2f http_status=%s "
                 "upstream_status=%s outcome=%s error_code=%s finish_reason=%s "
                 "prompt_tokens=%s completion_tokens=%s reasoning_tokens=%s repair=%s "
                 "validation_issue=%s",
                 service,
-                client.settings.openrouter_model,
-                client.settings.openrouter_provider,
+                client.settings.openai_model,
                 prompt_version,
                 context.correlation_id,
                 len(context.usage.attempts),

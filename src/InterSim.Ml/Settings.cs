@@ -4,29 +4,34 @@ using System.Text.Json.Nodes;
 namespace InterSim.Ml;
 
 internal sealed record Settings(
-    string OpenRouterKey, Uri OpenRouterEndpoint, string Model, string Provider,
+    string OpenAiKey, Uri OpenAiEndpoint, string Model, string ReasoningEffort,
+    int InterviewerOutputTokens, int EvaluatorOutputTokens,
     TimeSpan ProviderTimeout, TimeSpan RequestTimeout, string GroqKey, Uri GroqEndpoint,
     Lazy<QuestionSettings> QuestionGeneration)
 {
     internal static Settings Read(IConfiguration config)
     {
         string Get(string name, string fallback = "") => Find(config, name) ?? fallback;
-        var model = Get("OPENROUTER_MODEL", "deepseek/deepseek-v4.1-flash");
-        var provider = Get("OPENROUTER_PROVIDER", "deepinfra/fp8");
-        if ((model, provider) is not (("deepseek/deepseek-v4.1-flash", "deepinfra/fp8") or
-            ("qwen/qwen3.5-27b", "alibaba")))
-            throw new InvalidOperationException("Set OPENROUTER_MODEL and OPENROUTER_PROVIDER to a supported pair");
+        var model = Get("OPENAI_MODEL", "gpt-6.2-sol");
+        var effort = Get("OPENAI_REASONING_EFFORT", "low");
+        if (model != "gpt-6.2-sol")
+            throw new InvalidOperationException("Set OPENAI_MODEL to gpt-6.2-sol");
+        if (effort is not ("low" or "medium" or "high"))
+            throw new InvalidOperationException("Set OPENAI_REASONING_EFFORT to low, medium or high");
 
-        var key = Get("OPENROUTER_API_KEY").Trim();
+        var key = Get("OPENAI_API_KEY").Trim();
+        var endpoint = Endpoint(Get("OPENAI_BASE_URL", "https://api.openai.com/v1"), "/responses");
         return new Settings(
-            key, Endpoint(Get("OPENROUTER_BASE_URL", "https://openrouter.ai/api/v1"), "/chat/completions"),
-            model, provider, TimeSpan.FromSeconds(Float(config, "OPENROUTER_TIMEOUT_SECONDS", 55)),
+            key, endpoint, model, effort,
+            Integer(config, "OPENAI_INTERVIEWER_MAX_OUTPUT_TOKENS", 4096, 256, 128000),
+            Integer(config, "OPENAI_EVALUATOR_MAX_OUTPUT_TOKENS", 12288, 512, 128000),
+            TimeSpan.FromSeconds(Float(config, "OPENAI_TIMEOUT_SECONDS", 55)),
             TimeSpan.FromSeconds(Float(config, "LLM_REQUEST_TIMEOUT_SECONDS", 55, 55)),
             Get("ASR_GROQ_API_KEY"), Endpoint(Get("ASR_GROQ_BASE_URL", "https://api.groq.com/openai/v1"), "/audio/transcriptions"),
-            new Lazy<QuestionSettings>(() => ReadQuestionSettings(config, key)));
+            new Lazy<QuestionSettings>(() => ReadQuestionSettings(config, key, endpoint)));
     }
 
-    private static QuestionSettings ReadQuestionSettings(IConfiguration config, string openRouterKey)
+    private static QuestionSettings ReadQuestionSettings(IConfiguration config, string openAiKey, Uri endpoint)
     {
         string Get(string name, string fallback = "") => Find(config, name) ?? fallback;
         var policy = Wire.AssetObject("questiongen.json")["policy"]!.AsObject();
@@ -39,7 +44,7 @@ internal sealed record Settings(
                 throw new InvalidOperationException("Unknown question generation policy setting");
             policy[key] = value?.DeepClone();
         }
-        foreach (var name in new[] { "writer", "fallback_writer", "reviewer" })
+        foreach (var name in new[] { "planner", "writer", "fallback_writer", "reviewer" })
         {
             var key = $"QUESTIONGEN_POLICY__{name.ToUpperInvariant()}";
             if (Find(config, key) is { } json)
@@ -48,15 +53,15 @@ internal sealed record Settings(
             entry["model"] = Get(key + "__MODEL", entry["model"].Text() ?? "");
             foreach (var field in new[] { "input_usd_per_million", "output_usd_per_million" })
                 SetFloat(config, key + "__" + field.ToUpperInvariant(), entry, field, 100, installed: Find(config, key) is not null || configuredPolicy.ContainsKey(name));
-            if (!System.Text.RegularExpressions.Regex.IsMatch(entry["model"].Text()!, @"^\S+/\S+$") ||
+            if (!System.Text.RegularExpressions.Regex.IsMatch(entry["model"].Text()!, @"^[a-zA-Z0-9][a-zA-Z0-9._-]{2,127}\z") ||
                 Wire.Length(entry["model"].Text()!) > 128 ||
                 entry.Any(item => item.Key is not ("model" or "input_usd_per_million" or "output_usd_per_million")))
                 throw new InvalidOperationException("Invalid question generation model policy");
         }
 
-        string Family(string name) => policy[name]!["model"].Text()!.Split('/')[0];
-        if (Family("reviewer") == Family("writer") || Family("reviewer") == Family("fallback_writer"))
-            throw new InvalidOperationException("Question generation reviewer must belong to a different model family");
+        string Model(string name) => policy[name]!["model"].Text()!;
+        if (Model("reviewer") == Model("writer") || Model("reviewer") == Model("fallback_writer"))
+            throw new InvalidOperationException("Question generation reviewer must use a different model from both writers");
 
         SetFloat(config, "QUESTIONGEN_POLICY__MAX_COST_USD", policy, "max_cost_usd", 10, configuredPolicy.ContainsKey("max_cost_usd"));
         SetFloat(config, "QUESTIONGEN_POLICY__DEADLINE_SECONDS", policy, "deadline_seconds", 3600, configuredPolicy.ContainsKey("deadline_seconds"));
@@ -64,8 +69,8 @@ internal sealed record Settings(
 
         foreach (var (name, min, max) in new[]
         {
-            ("max_rounds", 1, 3), ("attempts_per_stage", 1, 3), ("writer_tokens", 1000, 16000),
-            ("reviewer_tokens", 1000, 8000), ("max_request_bytes", 10000, 300000)
+            ("max_rounds", 1, 3), ("attempts_per_stage", 1, 3), ("planner_tokens", 1000, 16384),
+            ("writer_tokens", 1000, 24576), ("reviewer_tokens", 1000, 16384), ("max_request_bytes", 10000, 300000)
         })
         {
             if (!policy[name].IsInteger() || policy[name].Number() is not { } value || value < min || value > max)
@@ -91,8 +96,7 @@ internal sealed record Settings(
 
         var questionKey = Get("QUESTIONGEN_API_KEY").Trim();
         return new QuestionSettings(
-            questionKey.Length == 0 ? openRouterKey : questionKey,
-            Endpoint(Get("QUESTIONGEN_BASE_URL", "https://openrouter.ai/api/v1"), "/chat/completions"),
+            questionKey.Length == 0 ? openAiKey : questionKey, endpoint,
             Get("QUESTIONGEN_STATE_DIR", "artifacts/question-generation"),
             Integer(config, "QUESTIONGEN_MAX_CONCURRENT", 1, 1, 8), policy);
     }

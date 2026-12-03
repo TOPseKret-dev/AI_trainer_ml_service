@@ -6,7 +6,7 @@ import httpx
 import pytest
 from conftest import completion_response, contract_validator
 
-from app.clients.openrouter import OpenRouterClient
+from app.clients.openai import OpenAIClient
 from app.generation import GenerationContext
 from app.main import app
 from app.schemas.interviewer import InterviewerRequest
@@ -42,9 +42,9 @@ def test_request_budget_and_http_timeout(
     assert response.status_code == 200
     timeouts = mock_router.requests[0].extensions["timeout"]
     assert all(value == expected for value in timeouts.values())
-    trusted = mock_router.calls[0]["messages"][1]["content"]
+    trusted = mock_router.calls[0]["input"][1]["content"]
     assert "deadline_at" not in trusted
-    assert mock_router.calls[0]["response_format"]["type"] == "json_schema"
+    assert mock_router.calls[0]["text"]["format"]["type"] == "json_schema"
     assert "meta" not in json.loads(trusted.split("\n", 1)[1])
 
 
@@ -166,12 +166,12 @@ def test_external_cancellation_is_not_converted_to_timeout(interviewer_payload):
                 raise
 
         context = GenerationContext("interviewer")
-        settings = Settings(_env_file=None, openrouter_api_key="unit-test-placeholder")
+        settings = Settings(_env_file=None, openai_api_key="unit-test-placeholder")
         async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as http:
             task = asyncio.create_task(
                 generate_interviewer_turn(
                     InterviewerRequest.model_validate(interviewer_payload),
-                    OpenRouterClient(http, settings),
+                    OpenAIClient(http, settings),
                     context,
                 )
             )
@@ -266,7 +266,7 @@ def test_concurrent_http_requests_have_independent_usage_and_repair_budgets(
 
         async def respond(request):
             body = json.loads(request.content)
-            question = json.loads(body["messages"][1]["content"].split("\n", 1)[1])["question"]
+            question = json.loads(body["input"][1]["content"].split("\n", 1)[1])["question"]
             counts[question] = counts.get(question, 0) + 1
             await asyncio.sleep(0)
             if question == "repair" and counts[question] == 1:

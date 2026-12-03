@@ -1,205 +1,215 @@
-# Развёртывание ML-сервиса
+# Развёртывание C#-сервиса с прямым OpenAI
 
-## Версия HTTP-контракта
+## Подготовка
 
-`main` содержит контракт v2 / MI-007. Для Backend со старым контрактом
-используется отдельная ветка `hotfix/legacy-openrouter-json-object`, основанная
-на серверной версии `74423b7`. В ней исправлен транспорт OpenRouter и сохранены
-старые DTO и HTTP-ошибки. Не обновляйте такой сервер образом из `main` до
-готовности Backend. HTTP-контракт определяется версией образа. Настройки модели
-и провайдера определяют только маршрут Interviewer/Evaluator в OpenRouter.
+Целевая платформа образа — Linux amd64. Нужен Docker Engine с Compose v2.
+Для сборки требуются MCR, Docker Hub, Ubuntu и PyPI для зафиксированного
+архива WebRTC VAD. Для скачивания образа нужен GHCR. Приложение выполняет
+исходящие HTTPS-вызовы к `api.openai.com` и, при использовании ASR, к
+`api.groq.com`. База данных и Redis находятся на стороне Core.
 
-Core с реализацией MI-007 v2 может использовать `main`, включая сборки
-с NSwag, которые передают известные [варианты регистра](integration.md#совместимость-с-развернутым-core)
-для ролей и грейдов.
+| Вариант | Compose project по умолчанию | Порт на хосте | Сеть standalone |
+| --- | --- | --- | --- |
+| C# OpenAI | `intersim-ml-csharp-openai` | `127.0.0.1:8002` | `intersim-ml-csharp-openai` |
+| C# OpenRouter | Конфигурация ветки `rewrite/csharp-ml-service` | Обычно `127.0.0.1:8001` | Определяется её Compose |
 
-## Что нужно на сервере
+Внутренний порт у обоих вариантов — `8001`. Для отдельного стенда задавайте
+проект, порт и сеть явно, особенно при запуске нескольких контейнеров на одном
+хосте. Сервисное имя `ml-service` принадлежит конкретной выбранной сети.
 
-Linux с Docker Engine и Docker Compose >= 2.20; доступ к Docker Hub/PyPI при сборке
-и исходящий HTTPS к OpenRouter при работе. PostgreSQL, Redis и GPU не нужны.
-Автономный генератор использует локальный постоянный volume для приватных
-журналов; Interviewer/Evaluator остаются stateless. Docker для Ubuntu устанавливается по
-[официальной инструкции](https://docs.docker.com/engine/install/ubuntu/).
+## Запуск опубликованного образа
 
-Образ содержит ASP.NET Core на .NET 10, FFmpeg/ffprobe и WebRTC VAD. Базовые образы закреплены digest,
-runtime-зависимости — версиями и SHA256 в `requirements.lock`.
-Сборка использует готовые wheels; компиляторы в образ не устанавливаются.
+Ветка с кодом называется `rewrite/csharp-openai` в обоих репозиториях.
+Для постоянного окружения используйте неизменяемый digest из сведений о
+публикации GitHub Actions. Тег `csharp-openai` указывает на последнюю сборку,
+прошедшую проверки в соответствующем репозитории. Тег
+`csharp-openai-<12 символов SHA>` привязывает сборку к коммиту.
 
-## Первый запуск
+| Источник | Образ |
+| --- | --- |
+| Организация | `ghcr.io/intersim-org/intersim-ml:csharp-openai` |
+| Личное зеркало | `ghcr.io/topsekret-dev/ai_trainer_ml_service:csharp-openai` |
 
-В новом клоне репозитория:
+Скопируйте пример и заполните настройки редактором. В существующем рабочем
+окружении сохраните старый env-файл отдельно, чтобы его можно было использовать
+при откате.
 
 ```bash
-cp .env.example .env
+umask 077
+cp -n .env.example .env
 chmod 600 .env
 ```
 
-Заполните `OPENROUTER_API_KEY` в `.env`. Существующий `.env` при обновлении
-сохраняйте; сравнивайте его с новым шаблоном, добавляя новые настройки вручную.
-Ключ передаётся контейнеру при запуске. В Dockerfile, build args и Git его нет.
-Администратор Docker может читать environment контейнера.
+Пример минимальных настроек `.env`
+
+```dotenv
+ML_IMAGE=ghcr.io/intersim-org/intersim-ml:csharp-openai
+OPENAI_API_KEY=
+ASR_GROQ_API_KEY=
+ML_HOST_PORT=8002
+```
+
+Заполните `OPENAI_API_KEY` реальным ключом проекта OpenAI с доступом к моделям
+`gpt-6.2-sol` и `gpt-6-luna`. Groq включается отдельным ключом. Для приватного
+GHCR войдите с учётной записью, у которой есть право чтения пакета. Для
+неинтерактивной работы передайте токен реестра через стандартный ввод
+`docker login ghcr.io --username <user> --password-stdin`. Ключ OpenAI
+используется приложением, а токен GHCR используется Docker.
 
 ```bash
 docker compose config --quiet
-docker compose up -d --build --wait --wait-timeout 120
-docker compose ps
-curl --fail http://127.0.0.1:8001/health/ready
-python3 scripts/smoke.py
+docker compose pull ml-service
+docker compose up -d --no-build --wait --wait-timeout 120 ml-service
+python3 scripts/smoke.py --base-url http://127.0.0.1:8002
 ```
 
-`config --quiet` проверяет Compose, не печатая развёрнутый environment с ключом.
-Для существующей сети Backend используйте [инструкцию интеграции](integration.md)
-и оба Compose-файла во всех командах жизненного цикла.
+При временной диагностике без inference можно запустить Compose с фиктивным
+`OPENAI_API_KEY=ci-placeholder-no-inference`. Этот режим подходит для
+`/health/ready` и штатного smoke. Обработка реального интервью или генерации
+при таком ключе вернёт ошибку авторизации.
 
-## Настройки
+## Локальная сборка
 
-Compose читает `.env` для подстановок, но передаёт приложению только явно
-перечисленные переменные. Environment оболочки имеет приоритет над `.env`.
-После изменения настроек выполните `docker compose up -d --force-recreate --wait`:
-обычный `restart` environment не обновляет.
+При локальной сборке выберите отдельный тег, например
+`ML_IMAGE=intersim-ml:csharp-openai-local`. Dockerfile собирает проект
+`src/InterSim.Ml` с lock-файлом NuGet, компилирует WebRTC VAD из проверенного
+по SHA-256 исходного архива и копирует сборку и библиотеку в runtime-образ.
+FFmpeg и ffprobe устанавливаются в финальном слое. Процесс работает от
+`1000:1000`. В CI финальный образ собирается для `linux/amd64`.
+
+```bash
+docker compose build --pull ml-service
+docker compose up -d --no-build --wait --wait-timeout 120 ml-service
+python3 scripts/smoke.py --base-url http://127.0.0.1:8002
+```
+
+## Подключение к Core
+
+Узнайте сеть работающего контейнера Core и запишите её в `INTERSIM_NETWORK`.
+Она должна существовать до запуска ML. Override объявляет её внешней.
+
+```bash
+docker inspect intersim_backend --format '{{range $name, $value := .NetworkSettings.Networks}}{{println $name}}{{end}}'
+docker compose -f compose.yaml -f compose.intersim.yaml config --quiet
+docker compose -f compose.yaml -f compose.intersim.yaml pull ml-service
+docker compose -f compose.yaml -f compose.intersim.yaml up -d --no-build --wait --wait-timeout 120 ml-service
+docker compose -f compose.yaml -f compose.intersim.yaml ps
+```
+
+В Core задайте `MlService__BaseUrl=http://ml-service:8001/` в соответствии с
+его конфигурацией. Проверяйте Docker DNS из сети Core. Порт хоста 8002
+предназначен для диагностики и отдельного запуска, он не участвует в обращениях
+контейнеров внутри сети. Используйте тот же набор `-f` при просмотре логов,
+обновлении и остановке. [Контракт и настройки Core](integration.md)
+
+## Переменные окружения
+
+Compose подставляет значения из оболочки и выбранного `.env`, а затем
+передаёт в процесс только переменные из `environment`. Для запуска через
+`dotnet run` значения передаёт оболочка. Локальный C#-процесс читает окружение.
 
 | Переменная | По умолчанию | Назначение |
 | --- | --- | --- |
-| `OPENROUTER_API_KEY` | обязательно для Compose | Ключ OpenRouter |
-| `OPENROUTER_BASE_URL` | `https://openrouter.ai/api/v1` | Адрес API провайдера |
-| `OPENROUTER_MODEL` | `deepseek/deepseek-v4.1-flash` | Модель Interviewer/Evaluator |
-| `OPENROUTER_PROVIDER` | `deepinfra/fp8` | Закреплённый маршрут, fallback отключён |
-| `OPENROUTER_TIMEOUT_SECONDS` | `55` | Таймаут отдельных HTTP-операций |
-| `LLM_REQUEST_TIMEOUT_SECONDS` | `55` | Общий бюджет LLM, включая один repair |
-| `QUESTIONGEN_API_KEY` | пусто | Отдельный ключ генератора; пусто → OPENROUTER_API_KEY |
-| `QUESTIONGEN_STATE_DIR` | в Compose задаётся volume path | Приватные журналы; не помещать в /tmp |
-| `QUESTIONGEN_MAX_CONCURRENT` | `1` | Генераций на общий каталог одного Linux-host |
-| `QUESTIONGEN_POLICY__MAX_COST_USD` | `1.0` | Лимит USD на пакет с неизвестными резервами |
-| `QUESTIONGEN_POLICY__DEADLINE_SECONDS` | `900` | Общий бюджет генератора, отдельный от MI-007 |
-| `QUESTIONGEN_POLICY__CALL_TIMEOUT_SECONDS` | `90` | Таймаут одного вызова генератора |
-| `ML_IMAGE` | `intersim-ml:local` | Имя образа для сборки или запуска |
-| `ML_HOST_PORT` | `8001` | Порт на loopback сервера; внутри всегда `8001` |
-| `ML_CONCURRENCY` | `32` | Лимит одновременно обслуживаемых HTTP-запросов; избыток → 503 |
-| `ML_LOG_LEVEL` | `info` | Уровень логов ASP.NET Core |
-| `ML_CPUS` | `1.0` | Ограничение CPU контейнера |
-| `ML_MEMORY_LIMIT` | `512m` | Ограничение памяти контейнера |
-| `ML_TMPFS_SIZE` | `128m` | Вместимость временного `/tmp`, включая spool аудио |
-| `ML_SHUTDOWN_TIMEOUT_SECONDS` | `60` | Ожидание завершения запросов ASP.NET Core после SIGTERM |
-| `ML_STOP_GRACE_PERIOD` | `75s` | Время Docker до принудительного завершения |
-| `ML_NETWORK_NAME` | `intersim-ml` | Создаваемая сеть отдельного запуска |
-| `INTERSIM_NETWORK` | задаётся для интеграции | Настоящее имя существующей сети Backend |
+| `OPENAI_API_KEY` | Обязательна для Compose | Ключ Responses API для Interviewer и Evaluator. Так же используется QGen при пустом `QUESTIONGEN_API_KEY`. |
+| `OPENAI_BASE_URL` | `https://api.openai.com/v1` | Базовый URL Responses API. Приложение добавляет `/responses`. Общий для Interviewer, Evaluator и QGen. |
+| `OPENAI_MODEL` | `gpt-6.2-sol` | Профиль Interviewer и Evaluator из демо. Конфигурация принимает указанную модель. Модели QGen задаются своей политикой. |
+| `OPENAI_REASONING_EFFORT` | `low` | `low`, `medium` или `high` для Interviewer и Evaluator. QGen использует `low`. |
+| `OPENAI_INTERVIEWER_MAX_OUTPUT_TOKENS` | `4096` | Диапазон 256–128000 для ответа и reasoning Interviewer. |
+| `OPENAI_EVALUATOR_MAX_OUTPUT_TOKENS` | `12288` | Диапазон 512–128000 для ответа и reasoning Evaluator. |
+| `OPENAI_TIMEOUT_SECONDS` | `55` | Таймаут отдельного запроса провайдеру в пределах общего бюджета MI-007. |
+| `LLM_REQUEST_TIMEOUT_SECONDS` | `55` | Общий бюджет Interviewer/Evaluator. Клиентский `deadline_at` может сократить его. |
+| `ASR_GROQ_API_KEY` | Пусто | Ключ прямого ASR в Groq. |
+| `QUESTIONGEN_API_KEY` | Пусто | Отдельный OpenAI-ключ генератора. Резервный ключ — `OPENAI_API_KEY`. |
+| `QUESTIONGEN_STATE_DIR` | `/var/lib/intersim/question-generation` в контейнере | Приватный постоянный том. При локальном запуске C# по умолчанию `artifacts/question-generation`. |
+| `QUESTIONGEN_MAX_CONCURRENT` | `1` | От 1 до 8 генераций на каталог одного хоста. |
+| `QUESTIONGEN_POLICY__MAX_COST_USD` | `1.0` | Бюджет одного задания с резервами неопределённых затрат, больше 0 и до 10 USD. |
+| `QUESTIONGEN_POLICY__DEADLINE_SECONDS` | `900` | Лимит задания от первой обработки, больше 0 и до 3600 с. |
+| `QUESTIONGEN_POLICY__CALL_TIMEOUT_SECONDS` | `90` | Таймаут отдельного OpenAI-вызова QGen, больше 0 и до 300 с. |
+| `QUESTIONGEN_POLICY__PLANNER_TOKENS` | `8192` | Выходной предел плана, 1000–16384. |
+| `QUESTIONGEN_POLICY__WRITER_TOKENS` | `12288` | Выходной предел черновика или правки, 1000–24576. |
+| `QUESTIONGEN_POLICY__REVIEWER_TOKENS` | `8192` | Выходной предел ревью и дедупликации, 1000–16384. |
+| `ML_IMAGE` | `intersim-ml:csharp-openai-local` | Локальный тег или опубликованный образ. |
+| `ML_HOST_PORT` | `8002` | Loopback-порт Docker-хоста, внутренний порт 8001. |
+| `ML_NETWORK_NAME` | `intersim-ml-csharp-openai` | Сеть standalone Compose. |
+| `INTERSIM_NETWORK` | Задаёт оператор | Внешняя сеть Core в override. |
+| `ML_CONCURRENCY` | `32` | Лимит конкурентных HTTP-запросов контейнера. Перегрузка даёт 503. Лимиты ASR и QGen действуют дополнительно. |
+| `ML_LOG_LEVEL` | `info` | Минимальный уровень логирования. |
+| `ML_CPUS` | `1.0` | Лимит CPU контейнера. |
+| `ML_MEMORY_LIMIT` | `512m` | Лимит памяти контейнера. |
+| `ML_TMPFS_SIZE` | `128m` | Размер временного `/tmp` для ASR и runtime. |
+| `ML_SHUTDOWN_TIMEOUT_SECONDS` | `60` | Время ожидания завершения запросов ASP.NET Core. |
+| `ML_STOP_GRACE_PERIOD` | `75s` | Время Docker до принудительной остановки. |
 
-При переходе на новый маршрут обновите обе переменные в существующем `.env`:
+Другие поля QGen можно передать процессу через nested environment. При
+развёртывании через Compose явно добавляйте их в `environment` своего override.
+При изменении моделей, лимитов и ставок проверьте доступность OpenAI и
+совместимость политики с журналом. [Модели и бюджет QGen](question-generation.md#серверные-настройки-и-docker)
 
-```dotenv
-OPENROUTER_MODEL=deepseek/deepseek-v4.1-flash
-OPENROUTER_PROVIDER=deepinfra/fp8
-```
+## Готовность и платный canary
 
-Поддерживается и явная пара `qwen/qwen3.5-27b` + `alibaba`. Значения из `.env`
-имеют приоритет над значениями Compose по умолчанию. Генератор вопросов и ASR
-используют собственные настройки.
+`/health/live` проверяет запущенный HTTP-процесс. `/health/ready` проверяет
+присутствие OpenAI-ключа. Для проверки доступа к модели, квоты и валидности
+структурированного вывода выполните небольшой прикладной canary с искусственным
+диалогом. Примеры API используют порт 8001, для standalone Compose замените его
+на фактический `ML_HOST_PORT`. [Примеры Interviewer и Evaluator](api.md)
 
-CPU, память, concurrency и `/tmp` — стартовые эксплуатационные настройки,
-которые нужно подобрать по нагрузке. `ML_CONCURRENCY` не является отдельным
-глобальным лимитом LLM и не создаёт очередь. При нескольких workers у каждого
-свой HTTP-клиент и свой лимит. `/tmp` учитывается в памяти контейнера; его размер
-не заменяет HTTP-проверку размера файла. Настройки Groq и ограничения ASR
-описаны в [отдельной инструкции](asr.md); для ASR нужен ASR_GROQ_API_KEY.
-
-При изменении общего таймаута соблюдайте порядок:
-`LLM_REQUEST_TIMEOUT_SECONDS < timeout HTTP-клиента Backend`,
-`LLM_REQUEST_TIMEOUT_SECONDS < ML_SHUTDOWN_TIMEOUT_SECONDS < ML_STOP_GRACE_PERIOD`.
-Стартовая конфигурация: ML 55 секунд, клиент Core 60 секунд, shutdown 60/75 секунд.
-Транспортный timeout отдельно ограничивает зависшие connect/read/write/pool операции.
-В контракте v2 локальный лимит ML нельзя увеличить выше 55 секунд.
-`deadline_at` от Core может уменьшить бюджет; сервис оставляет 5 секунд резерва.
-Для Interviewer/Evaluator ошибки возвращаются как `error.code/message/details`
-с best-effort meta; полный каталог находится в [HTTP API](api.md).
-
-У генератора отдельные модели, HTTP timeout Core 960 с и persistent volume
-`questiongen_state`, см. [контракт и эксплуатацию](question-generation.md).
-Эти лимиты не увеличивают 55-секундный бюджет Interviewer/Evaluator.
-Каталог /var/lib/intersim/question-generation доступен UID 1000, mode 0700.
-Образы включают catalog.json; базовая файловая система остаётся read-only.
-
-## Здоровье и диагностика
-
-| Маршрут | Значение |
-| --- | --- |
-| `/health`, `/health/live` | Приложение отвечает; ключ может отсутствовать |
-| `/health/ready` | Настройки загружены и ключ непустой; без ключа → 503 |
-
-Docker healthcheck использует readiness каждые 15 секунд. Проверка не вызывает
-OpenRouter, не тратит inference и не подтверждает валидность ключа, баланс или
-доступность выбранного провайдера. `unhealthy` само по себе не вызывает Docker
-restart; политика `unless-stopped` перезапускает завершившийся процесс.
+Для QGen задайте тестовому экземпляру предел `QUESTIONGEN_POLICY__MAX_COST_USD=0.35`
+и `QUESTIONGEN_POLICY__DEADLINE_SECONDS=180`. В отдельном томе отправьте один
+черновик, проверьте `status=completed` и повторите тот же JSON с тем же UUID.
+Результат при повторе должен совпасть, включая стоимость и идентификатор
+черновика. Для ASR отправьте короткий согласованный WebM/Opus на рабочий маршрут
+с ключом Groq. [Пример QGen](../examples/question_generation/request.json) · [Пример ASR](asr.md)
 
 ```bash
-docker compose ps
 docker compose logs --tail 100 ml-service
-docker compose logs --follow ml-service
+docker compose ps
 docker stats --no-stream
 ```
 
-Приложение логирует методы, статусы, длительность и метаданные попыток LLM.
-Тексты диалогов и секреты в application logs не записываются.
-Docker ротирует логи по 10 МБ, до трёх файлов на контейнер.
-
-| Проблема | Что проверить |
+| Симптом | Проверка |
 | --- | --- |
-| `Set OPENROUTER_API_KEY` при чтении Compose | Ключ в выбранном `--env-file`/`.env`, переменные оболочки |
-| Контейнер `unhealthy` | Логи запуска, непустой ключ, `/health/ready` |
-| HTTP 503 от LLM-маршрута | Конфигурация, provider/auth/rate limit, доступ по HTTPS или concurrency |
-| HTTP 504 | Общий LLM-бюджет либо транспортный timeout |
-| HTTP 502 | Невалидный upstream envelope/результат или исчерпан repair |
-| Core не видит `ml-service` | Оба контейнера в одной сети; внутри нельзя использовать `localhost` |
-| Нет external network | Взять имя из `docker inspect intersim_backend`, запустить Core-стек первым |
-| Ошибка записи большого аудио | Лимит памяти, `/tmp` и ограничения из [ASR](asr.md) |
+| Compose требует `OPENAI_API_KEY` | Проверьте выбранный env-файл и переменные оболочки. Используйте `config --quiet`, чтобы не выводить секреты. |
+| `ML_PROVIDER_AUTH_ERROR` | Ключ, проект и доступ к модели OpenAI. |
+| `ML_PROVIDER_QUOTA_EXCEEDED` | Баланс или лимит проекта OpenAI. Замена модели не меняет квоту проекта. |
+| `ML_RATE_LIMITED` | Кратковременный лимит, `Retry-After` и правила повтора Core. |
+| `ML_OUTPUT_TRUNCATED` | Бюджет выходных токенов, reasoning effort и общий дедлайн. |
+| `ML_SCHEMA_ERROR` | Логи версии промпта, число попыток и код валидации. Модельный ответ целиком в логах не нужен. |
+| `QGEN_IDEMPOTENCY_CONFLICT` | UUID уже связан с другим payload, материалами или политикой. Сопоставьте версию сервиса и том. |
+| `QGEN_STORAGE_UNAVAILABLE` | Том должен быть доступен UID 1000, каталог приватный. |
+| `ASR_NOT_CONFIGURED` | Секрет Groq и наличие FFmpeg/VAD в образе. |
+| Core не видит `ml-service` | Сеть Core, Docker DNS и отсутствие конфликта адресов. |
 
-## Обновление и откат
+## Переключение с OpenRouter и откат
 
-Для обновления из исходников используйте проверенный commit/tag и уникальное имя
-образа, например `ML_IMAGE=intersim-ml:release-2026-11-03` в `.env`:
+1. Зафиксируйте digest текущего OpenRouter-образа, Compose project, конфигурацию
+   Core, адрес сети и имя тома QGen. Запишите активные UUID генерации.
+2. В standalone-проекте OpenAI проверьте контейнер, обе операции MI-007, QGen и
+   при необходимости ASR. Для параллельного прогона держите разные проекты,
+   тома, сети и host ports. На общей сети Core должен видеть только один
+   экземпляр по имени `ml-service`.
+3. Остановите поступление новых QGen jobs на старый сервис и дождитесь завершения
+   активных. Сохраните прежний том для replay и отката. Используйте отдельный
+   том для OpenAI. В нём будут иные модельные политики и отпечатки запросов.
+4. Переключите Core на проверенный OpenAI-образ. При обновлении на той же сети
+   сначала остановите старого владельца DNS-имени. Проверьте через Core
+   успешный ответ и безопасную ошибку каждого включённого маршрута.
+5. Если нужен откат, приостановите новые QGen jobs, доведите активные задания
+   OpenAI до терминального состояния, сохраните его том и верните прежний
+   digest, настройки и том OpenRouter. Повтор незавершённого задания выполняйте
+   тем же payload, UUID и версией провайдера, которые создали его журнал.
 
-```bash
-git fetch origin
-git switch --detach <проверенный-коммит-или-тег>
-docker compose build --pull ml-service
-docker compose up -d --no-build --wait --wait-timeout 120
-python3 scripts/smoke.py
-```
+Обычный `docker compose down` сохраняет named volume. Для штатного обновления
+`docker compose up -d --no-build --wait` пересоздаёт контейнер с новыми
+переменными. Удаление тома устраняет историю идемпотентности и может привести
+к повторной оплате при новом запросе с прежним UUID.
 
-Перед обновлением сохраните имя предыдущего образа. Для отката укажите его в
-`ML_IMAGE` и выполните `docker compose up -d --no-build --wait`. Повторная сборка
-для отката не нужна. Миграций БД у ML нет; сохраняйте volume генератора.
-Перед обновлением завершайте генерации либо восстанавливайте их тем же UUID
-с совместимой policy/prompt_version. При одном экземпляре
-пересоздание контейнера создаёт краткий перерыв обслуживания.
+## Ресурсы и эксплуатация
 
-Для доставки готового образа можно использовать приватный registry:
-
-```bash
-docker login ghcr.io
-docker compose pull ml-service
-docker compose up -d --no-build --wait
-```
-
-В `ML_IMAGE` укажите опубликованный тег или точный digest из Summary релизного
-workflow. Workflow `ML service checks` публикует образ в `ghcr.io/intersim-org/intersim-ml`
-при ручном запуске из `main` репозитория организации с `publish_image=true`.
-Публикация доступна после прохождения проверок. Для загрузки приватного пакета
-нужен доступ к нему в GitHub Packages. Оператор сервера запускает обновление отдельно.
-
-Digest базового образа .NET обновляйте отдельным изменением Dockerfile с повторной
-сборкой и smoke. `--pull` не меняет уже закреплённый digest.
-
-## Остановка
-
-```bash
-docker compose stop
-docker compose down
-```
-
-При интеграции добавляйте `-f compose.yaml -f compose.intersim.yaml`.
-Общая external network принадлежит Core-стеку и при `down` ML-сервиса сохраняется.
-Volume questiongen_state сохраняется при обычном down. Не используйте down -v
-для обновления: потеря журналов снимает защиту от повторной оплаты генерации.
-Контейнер работает под UID/GID 1000,
-с read-only root filesystem, отдельным `/tmp`, без Linux capabilities и без
-возможности повысить привилегии.
+Профиль по умолчанию использует один процесс, read-only root filesystem,
+приватный постоянный том генератора, tmpfs и ограничение PID. ASR резервирует
+32 MiB на uploads и держит 4 активных слота. Лимиты ASR локальны процессу.
+QGen использует Linux flock, поэтому том рассчитан на общий локальный диск одного
+хоста. Масштабирование на несколько хостов требует отдельной координации
+состояния. При остановке длинный вызов QGen может превысить 60-секундный grace
+период .NET. Дренирование и сохранённый checkpoint защищают от потери работы.
+[Правила QGen](question-generation.md#выполнение-и-идемпотентность) · [Лимиты ASR](asr.md#execution-and-limits)

@@ -9,7 +9,7 @@ from fastapi.openapi.docs import (
     get_swagger_ui_oauth2_redirect_html,
 )
 
-from app.clients.openrouter import _output_format
+from app.clients.openai import _provider_schema
 from app.main import app
 from app.prompts.evaluator import EVALUATOR_SYSTEM_PROMPT
 from app.prompts.interviewer import INTERVIEWER_SYSTEM_PROMPT
@@ -24,6 +24,11 @@ ROOT = Path(__file__).resolve().parents[1] / "src/InterSim.Ml/Assets"
 
 def write(name, value):
     (ROOT / f"{name}.json").write_text(json.dumps(value, ensure_ascii=False, indent=2) + "\n")
+
+
+def operation_assets(prompt, model):
+    schema = model.model_json_schema()
+    return {"prompt": prompt, "schema": schema, "provider_schema": _provider_schema(schema)}
 
 
 def main():
@@ -55,13 +60,7 @@ def main():
         ("interviewer", InterviewerLLMResult, INTERVIEWER_SYSTEM_PROMPT),
         ("evaluator", EvaluatorLLMResult, EVALUATOR_SYSTEM_PROMPT),
     ]:
-        runtime[operation] = {"prompt": prompt, "schema": model.model_json_schema()}
-        for provider in ("deepinfra/fp8", "alibaba"):
-            instruction, response_format = _output_format(model, provider)
-            runtime[operation][provider] = {
-                "instruction": instruction,
-                "format": response_format,
-            }
+        runtime[operation] = operation_assets(prompt, model)
     write("interview", runtime)
     write(
         "questiongen",
@@ -71,10 +70,7 @@ def main():
             "zero": rubric.ZERO,
             "partial": rubric.PARTIAL,
             "stages": {
-                stage: {
-                    "prompt": prompts.messages(stage, {})[0]["content"],
-                    "schema": model.model_json_schema(),
-                }
+                stage: operation_assets(prompts.messages(stage, {})[0]["content"], model)
                 for stage, model in [
                     ("plan", GenerationPlan),
                     ("write", Candidate),

@@ -1,6 +1,6 @@
 import logging
 
-from app.clients.openrouter import OpenRouterClient
+from app.clients.openai import OpenAIClient
 from app.generation import GenerationContext
 from app.prompts.interviewer import INTERVIEWER_PROMPT_VERSION, INTERVIEWER_SYSTEM_PROMPT
 from app.schemas.interviewer import InterviewerLLMResult, InterviewerRequest, InterviewerResponse
@@ -11,7 +11,7 @@ logger = logging.getLogger(__name__)
 
 async def generate_interviewer_turn(
     request: InterviewerRequest,
-    client: OpenRouterClient,
+    client: OpenAIClient,
     context: GenerationContext | None = None,
 ) -> InterviewerResponse:
     context = context or GenerationContext("interviewer")
@@ -30,7 +30,6 @@ async def generate_interviewer_turn(
             response_model=InterviewerLLMResult,
             service="interviewer",
             prompt_version=INTERVIEWER_PROMPT_VERSION,
-            temperature=0.2,
         )
     context.remaining()
     logger.info("function=generate_interviewer_turn outcome=success action=%s", result.action)

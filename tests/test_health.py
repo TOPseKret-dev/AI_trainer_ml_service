@@ -46,10 +46,10 @@ def test_readiness_checks_configuration_without_calling_provider(client, mock_ro
 def test_readiness_without_key_does_not_break_liveness(client, mock_router):
     from pydantic import SecretStr
 
-    mock_router.client.settings.openrouter_api_key = SecretStr("")
+    mock_router.client.settings.openai_api_key = SecretStr("")
     response = client.get("/health/ready")
     assert response.status_code == 503
-    assert response.json() == {"detail": "OPENROUTER_API_KEY is not configured"}
+    assert response.json() == {"detail": "OPENAI_API_KEY is not configured"}
     assert client.get("/health").status_code == 200
     assert client.get("/health/live").status_code == 200
     assert mock_router.calls == []

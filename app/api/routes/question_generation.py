@@ -42,7 +42,7 @@ router = APIRouter(tags=["question-generation"], route_class=QuestionGenerationR
 
 def get_question_generation_service(request: Request) -> QuestionGenerationService:
     if not hasattr(request.app.state, "question_generation_service"):
-        client = request.app.state.openrouter_client
+        client = request.app.state.openai_client
         request.app.state.question_generation_service = create_question_generation_service(
             client.http, client.settings
         )

@@ -414,7 +414,12 @@ internal sealed class QuestionGeneration(Settings settings, IHttpClientFactory c
             var maxAttempts = (int)Number("attempts_per_stage");
             for (var attempt = 0; attempt < maxAttempts; attempt++)
             {
-                var policyName = stage is "review" or "distinct" ? "reviewer" : attempt == 0 ? "writer" : "fallback_writer";
+                var policyName = stage switch
+                {
+                    "plan" => "planner",
+                    "review" or "distinct" => "reviewer",
+                    _ => attempt == 0 ? "writer" : "fallback_writer"
+                };
                 var policy = settings.Policy[policyName]!.AsObject();
                 var input = data.CloneObject();
                 if (feedback is not null)
@@ -422,6 +427,8 @@ internal sealed class QuestionGeneration(Settings settings, IHttpClientFactory c
                 try
                 {
                     var entry = await Call(stage, input, policy, $"{slot}:{round}:{stage}:{attempt}");
+                    if (entry["finish_reason"].Text() == "content_filter")
+                        throw new StopGeneration("policy_refusal");
                     if (entry["finish_reason"].Text() != "stop")
                         throw new InvalidGeneration("incomplete output: " + entry["finish_reason"].Text());
                     var content = entry["content"].Text()!.Trim();
@@ -465,39 +472,17 @@ internal sealed class QuestionGeneration(Settings settings, IHttpClientFactory c
 
         private async Task<JsonObject> Call(string stage, JsonObject data, JsonObject policy, string key)
         {
-            var stageAssets = QuestionContracts.Settings["stages"]![stage]!;
-            var schema = stageAssets["schema"]!.AsObject();
-            var maxTokens = stage == "plan" ? 4000 :
-                (int)Number(stage is "review" or "distinct" ? "reviewer_tokens" : "writer_tokens");
-            var payload = new JsonObject
+            var stageAssets = QuestionContracts.Settings["stages"]![stage]!.AsObject();
+            var maxTokens = (int)Number(stage switch
             {
-                ["model"] = policy["model"]!.DeepClone(),
-                ["messages"] = new JsonArray(
-                    new JsonObject { ["role"] = "system", ["content"] = stageAssets["prompt"]!.DeepClone() },
-                    new JsonObject { ["role"] = "user", ["content"] = CheckpointJson.Format(data) }),
-                ["max_tokens"] = maxTokens,
-                ["reasoning"] = new JsonObject { ["effort"] = "low" },
-                ["provider"] = new JsonObject
-                {
-                    ["require_parameters"] = true,
-                    ["allow_fallbacks"] = true,
-                    ["max_price"] = new JsonObject
-                    {
-                        ["prompt"] = policy["input_usd_per_million"]!.DeepClone(),
-                        ["completion"] = policy["output_usd_per_million"]!.DeepClone()
-                    }
-                },
-                ["response_format"] = new JsonObject
-                {
-                    ["type"] = "json_schema",
-                    ["json_schema"] = new JsonObject
-                    {
-                        ["name"] = schema["title"]!.DeepClone(),
-                        ["strict"] = true,
-                        ["schema"] = schema.DeepClone()
-                    }
-                }
-            };
+                "plan" => "planner_tokens",
+                "review" or "distinct" => "reviewer_tokens",
+                _ => "writer_tokens"
+            });
+            var messages = new JsonArray(
+                new JsonObject { ["role"] = "system", ["content"] = stageAssets["prompt"]!.DeepClone() },
+                new JsonObject { ["role"] = "user", ["content"] = CheckpointJson.Format(data) });
+            var payload = OpenAiResponses.Payload(policy["model"].Text()!, messages, stageAssets, maxTokens);
             var size = Encoding.UTF8.GetByteCount(CheckpointJson.Format(payload, spaced: true));
             if (size > Number("max_request_bytes"))
                 throw new StopGeneration("context_limit");
@@ -514,8 +499,7 @@ internal sealed class QuestionGeneration(Settings settings, IHttpClientFactory c
             aborted.ThrowIfCancellationRequested();
             if (Remaining() <= 0)
                 throw new StopGeneration("deadline_exceeded");
-            var reservation = ((size + 1024) * policy["input_usd_per_million"].Number()!.Value +
-                maxTokens * policy["output_usd_per_million"].Number()!.Value) / 1_000_000;
+            var reservation = EstimatedCost(policy, size + 1024, maxTokens);
             var (known, uncertain) = Totals();
             if (known + uncertain >= Number("max_cost_usd") || known + uncertain + reservation > Number("max_cost_usd"))
                 throw new StopGeneration("budget_exhausted");
@@ -562,7 +546,10 @@ internal sealed class QuestionGeneration(Settings settings, IHttpClientFactory c
                 journal.Save();
                 throw;
             }
-            var cost = completion["cost_usd"].Number();
+            var cost = completion["input_tokens"].Number() is { } input &&
+                completion["output_tokens"].Number() is { } output
+                ? (decimal?)EstimatedCost(policy, input, output) : null;
+            completion["cost_usd"] = cost;
             entry["response"] = completion;
             entry["cost"] = cost ?? 0;
             entry["status"] = cost is null ? "uncertain" : "completed";
@@ -575,40 +562,73 @@ internal sealed class QuestionGeneration(Settings settings, IHttpClientFactory c
             using var elapsed = Wire.Timeout(aborted, timeout);
             using var requestMessage = new HttpRequestMessage(HttpMethod.Post, settings.Endpoint);
             requestMessage.Headers.Authorization = new AuthenticationHeaderValue("Bearer", settings.Key);
-            requestMessage.Headers.Add("X-Title", "InterSim Question Generation");
             requestMessage.Content = new ByteArrayContent(Encoding.UTF8.GetBytes(CheckpointJson.Format(body)));
             requestMessage.Content.Headers.ContentType = new MediaTypeHeaderValue("application/json");
             try
             {
                 using var response = await client.SendAsync(requestMessage, HttpCompletionOption.ResponseHeadersRead, elapsed.Token);
                 var status = (int)response.StatusCode;
-                if (status != 200)
-                    throw new ProviderFailure($"http_{status}", status is 408 or 429 or 500 or 502 or 503 or 504 or 404,
-                        status is 400 or 401 or 402 or 403 or 404 or 422 or 429);
+                if (status is not (200 or 429))
+                    throw new ProviderFailure($"http_{status}", status is 408 or 500 or 502 or 503 or 504,
+                        status is 400 or 401 or 402 or 403 or 404 or 422);
                 await using var stream = await response.Content.ReadAsStreamAsync(elapsed.Token);
                 var bytes = await Wire.ReadAsync(stream, 2_000_000, elapsed.Token);
                 var content = new UTF8Encoding(false, true).GetString(bytes)
                     .Replace(settings.Key, "[REDACTED]", StringComparison.Ordinal);
+
+                if (status == 429)
+                {
+                    JsonNode? detail;
+                    try { detail = Wire.Parse(content); }
+                    catch (JsonException) { detail = null; }
+                    var quota = OpenAiResponses.UpstreamError(429, detail.Field("error")).Code == "ML_PROVIDER_QUOTA_EXCEEDED";
+                    throw new ProviderFailure("http_429", retryable: !quota, noCharge: true);
+                }
                 if (Wire.Parse(content) is not JsonObject value)
                     throw new ProviderFailure("provider_error");
-                var cost = value.Field("usage").Field("cost").Number();
-                if (cost < 0)
-                    cost = null;
-                var error = value["error"];
-                var hasError = error is not null && error.GetValueKind() != JsonValueKind.False &&
-                    error is not JsonObject { Count: 0 } && error is not JsonArray { Count: 0 } &&
-                    error.Text() != "" && error.Number() != 0;
-                var choice = (value["choices"] as JsonArray)?.FirstOrDefault();
-                var model = hasError ? body["model"].Text()! : value["model"].Text();
+                var usage = value["usage"];
+                var input = OpenAiResponses.TokenNumber(usage.Field("input_tokens"));
+                var output = OpenAiResponses.TokenNumber(usage.Field("output_tokens"));
+                var model = value["model"].Text();
                 if (string.IsNullOrWhiteSpace(model) || Wire.Length(model) > 128)
                     model = body["model"].Text()!;
+
+                string finalText = "";
+                string finish;
+                if (value["error"] is { } error)
+                {
+                    var failure = OpenAiResponses.UpstreamError(200, error).Code;
+                    if (failure is "ML_PROVIDER_AUTH_ERROR" or "ML_PROVIDER_CONFIG_ERROR" or "ML_PROVIDER_QUOTA_EXCEEDED")
+                        throw new ProviderFailure(failure.ToLowerInvariant(), retryable: false);
+                    finish = "error";
+                }
+                else
+                {
+                    try
+                    {
+                        finalText = OpenAiResponses.FinalText(value);
+                        finish = "stop";
+                    }
+                    catch (MlError errorResponse)
+                    {
+                        finish = errorResponse.Code switch
+                        {
+                            "ML_OUTPUT_TRUNCATED" => "length",
+                            "ML_POLICY_REFUSAL" => "content_filter",
+                            "ML_EMPTY_RESPONSE" => "empty",
+                            _ => "invalid"
+                        };
+                    }
+                }
                 return new JsonObject
                 {
-                    ["content"] = hasError ? "" : choice.Field("message").Field("content").Text() ?? "",
-                    ["cost_usd"] = cost,
+                    ["content"] = finalText,
+                    ["cost_usd"] = null,
                     ["model"] = model,
-                    ["finish_reason"] = hasError ? "error" : choice.Field("finish_reason").Text() ?? "unknown",
-                    ["generation_id"] = value["id"].Text() ?? ""
+                    ["finish_reason"] = finish,
+                    ["generation_id"] = value["id"].Text() ?? "",
+                    ["input_tokens"] = input,
+                    ["output_tokens"] = output
                 };
             }
             catch (OperationCanceledException) when (!aborted.IsCancellationRequested)
@@ -627,6 +647,15 @@ internal sealed class QuestionGeneration(Settings settings, IHttpClientFactory c
             {
                 throw new ProviderFailure("invalid_provider_response");
             }
+        }
+
+        // Match the demo's conservative policy for possible cache writes and long context.
+        private static decimal EstimatedCost(JsonObject policy, decimal input, decimal output)
+        {
+            var longContext = input > 272_000;
+            var inputCost = input * policy["input_usd_per_million"].Number()!.Value * (longContext ? 2.5m : 1.25m);
+            var outputCost = output * policy["output_usd_per_million"].Number()!.Value * (longContext ? 1.5m : 1m);
+            return (inputCost + outputCost) / 1_000_000;
         }
 
         private (decimal Known, decimal Uncertain) Totals()

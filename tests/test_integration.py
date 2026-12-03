@@ -15,11 +15,11 @@ pytestmark = pytest.mark.integration
 @pytest.fixture
 def live_client():
     settings = Settings()
-    if not settings.openrouter_api_key.get_secret_value().strip():
-        pytest.skip("OPENROUTER_API_KEY is not configured")
+    if not settings.openai_api_key.get_secret_value().strip():
+        pytest.skip("OPENAI_API_KEY is not configured")
     # Production path: three requests, at most six paid calls including semantic repairs.
     with TestClient(app) as test_client:
-        router = app.state.openrouter_client
+        router = app.state.openai_client
         yield test_client, router
 
 
@@ -28,8 +28,7 @@ def test_interviewer_live(live_client, interviewer_payload):
     response = test_client.post("/api/v1/interviewer", json=interviewer_payload)
     assert response.status_code == 200, response.text
     InterviewerResponse.model_validate(response.json())
-    assert router.settings.openrouter_model == "deepseek/deepseek-v4.1-flash"
-    assert router.settings.openrouter_provider == "deepinfra/fp8"
+    assert router.settings.openai_model == "gpt-6.2-sol"
 
 
 def test_interviewer_complete_live(live_client, interviewer_payload):

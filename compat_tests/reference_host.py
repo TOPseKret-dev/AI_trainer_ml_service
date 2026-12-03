@@ -14,7 +14,7 @@ class LocalProviderTransport(httpx.AsyncBaseTransport):
         self.base = httpx.URL(os.environ["ML_FIXTURE_PROVIDER"])
 
     async def handle_async_request(self, request):
-        if request.url.host in {"openrouter.ai", "api.groq.com"}:
+        if request.url.host == "api.groq.com":
             request.url = request.url.copy_with(
                 scheme=self.base.scheme, host=self.base.host, port=self.base.port
             )
