@@ -777,7 +777,7 @@ def test_concurrent_interview_requests_keep_independent_usage(host, provider):
 
     assert len({response.headers["X-Correlation-ID"] for response in responses}) == 12
     for response in responses:
-        assert response.status_code == 200
+        assert response.status_code == 200, (response.text, len(upstream.calls))
         assert response.json()["meta"] | {"duration_ms": 0} == {
             "duration_ms": 0,
             "provider_attempts": 1,

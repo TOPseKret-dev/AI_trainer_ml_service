@@ -27,6 +27,11 @@ class Reply:
     hold: threading.Event | None = None
 
 
+class ProviderHttpServer(ThreadingHTTPServer):
+    # The fixture must accept a burst of connections without hitting the TCPServer default backlog.
+    request_queue_size = 64
+
+
 class Provider:
     def __init__(self, replies):
         self.replies = deque(replies)
@@ -36,6 +41,8 @@ class Provider:
         owner = self
 
         class Handler(BaseHTTPRequestHandler):
+            protocol_version = "HTTP/1.1"
+
             def log_message(self, *_):
                 pass
 
@@ -68,7 +75,7 @@ class Provider:
                 with suppress(BrokenPipeError, ConnectionResetError):
                     self.wfile.write(payload)
 
-        self.server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        self.server = ProviderHttpServer(("127.0.0.1", 0), Handler)
         self.thread = threading.Thread(
             target=self.server.serve_forever, kwargs={"poll_interval": 0.02}
         )
