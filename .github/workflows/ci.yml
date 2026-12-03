@@ -2,12 +2,12 @@ name: ML service checks
 
 on:
   push:
-    branches: [main, dev]
+    branches: [main, dev, rewrite/csharp-ml-service]
   pull_request:
   workflow_dispatch:
     inputs:
       publish_image:
-        description: Publish the checked main commit to the organization GHCR
+        description: Publish the checked commit to the organization GHCR
         type: boolean
         default: false
 
@@ -93,8 +93,10 @@ jobs:
 
   publish:
     if: >-
-      github.event_name == 'workflow_dispatch' && inputs.publish_image &&
-      github.repository == 'intersim-org/intersim-ml' && github.ref == 'refs/heads/main'
+      github.repository == 'intersim-org/intersim-ml' &&
+      ((github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.publish_image) ||
+       (github.ref == 'refs/heads/rewrite/csharp-ml-service' &&
+        (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.publish_image))))
     needs: verify
     runs-on: ubuntu-24.04
     timeout-minutes: 20
@@ -110,7 +112,12 @@ jobs:
           GHCR_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          image="ghcr.io/intersim-org/intersim-ml:${GITHUB_SHA:0:12}"
+          repository=ghcr.io/intersim-org/intersim-ml
+          tag="${GITHUB_SHA:0:12}"
+          if [[ "$GITHUB_REF" == "refs/heads/rewrite/csharp-ml-service" ]]; then
+            tag="csharp-$tag"
+          fi
+          image="$repository:$tag"
           git archive "$GITHUB_SHA" | docker build --platform linux/amd64 \
             --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
             --label "org.opencontainers.image.revision=$GITHUB_SHA" \
@@ -120,4 +127,10 @@ jobs:
           docker push "$image"
           digest_ref=$(docker image inspect --format '{{index .RepoDigests 0}}' "$image")
           docker manifest inspect "$digest_ref" >/dev/null
+          if [[ "$GITHUB_REF" == "refs/heads/rewrite/csharp-ml-service" ]]; then
+            docker tag "$image" "$repository:csharp"
+            docker push "$repository:csharp"
+            docker manifest inspect "$repository:csharp" >/dev/null
+            printf 'C# image: `%s`\n\n' "$repository:csharp" >> "$GITHUB_STEP_SUMMARY"
+          fi
           printf 'Image: `%s`\n\nDigest: `%s`\n' "$image" "$digest_ref" >> "$GITHUB_STEP_SUMMARY"

@@ -13,7 +13,7 @@ Interviewer/Evaluator по умолчанию используют DeepSeek V4.1
 | Interviewer | OpenRouter, решение `follow_up / complete` |
 | Evaluator | OpenRouter, оценка по anchors и проверка evidence |
 | Transcription | Groq Whisper large-v3-turbo, WebM/Opus |
-| Question generation | Автономная генерация, независимый review, черновики и журнал восстановления |
+| Question generation | OpenRouter, автономная генерация, независимый review, черновики и журнал восстановления |
 | Legacy question-bank endpoint | Детерминированная заглушка `[STUB]`, прежний формат сохранён |
 
 Историю, авторизацию, публикацию вопросов и итоговый взвешенный score ведёт Core Backend.
@@ -41,6 +41,26 @@ python3 scripts/smoke.py
 Сервис доступен на сервере по `127.0.0.1:8001`; порт не публикуется на внешнем
 интерфейсе. Swagger: `http://127.0.0.1:8001/docs`.
 Образ не содержит `.env`, тесты, Git, IDE-файлы или исходные документы.
+
+## Запуск готового C#-образа
+
+GitHub Actions публикует образ для Linux amd64 после проверок ветки
+`rewrite/csharp-ml-service`. Используйте `ghcr.io/intersim-org/intersim-ml:csharp`
+для последней проверенной сборки этой ветки. Для фиксированного развёртывания
+возьмите тег `csharp-<12 символов SHA>` или digest из отчёта GitHub Actions.
+
+После настройки `.env` и входа в GHCR с доступом к пакету:
+
+```bash
+export ML_IMAGE=ghcr.io/intersim-org/intersim-ml:csharp
+docker compose pull ml-service
+docker compose up -d --no-build --wait --wait-timeout 120
+python3 scripts/smoke.py
+```
+
+При подключении к сети Core передавайте `-f compose.yaml -f compose.intersim.yaml`
+обеим командам Compose и задайте `INTERSIM_NETWORK`. Для ASR заполните
+`ASR_GROQ_API_KEY` в `.env`.
 
 ## Подключение к InterSim
 
