@@ -39,9 +39,23 @@ jobs:
       - name: Install locked dependencies
         run: python -m pip install --require-hashes -r requirements-dev.lock
       - name: Install audio test tools
+        timeout-minutes: 5
         run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends ffmpeg
+          set -euo pipefail
+          sources="$RUNNER_TEMP/ml-ubuntu.list"
+          cat > "$sources" <<'APT'
+          deb [signed-by=/usr/share/keyrings/ubuntu-archive-keyring.gpg] https://archive.ubuntu.com/ubuntu noble main universe
+          deb [signed-by=/usr/share/keyrings/ubuntu-archive-keyring.gpg] https://archive.ubuntu.com/ubuntu noble-updates main universe
+          deb [signed-by=/usr/share/keyrings/ubuntu-archive-keyring.gpg] https://security.ubuntu.com/ubuntu noble-security main universe
+          APT
+          apt_options=(
+            -o "Dir::Etc::sourcelist=$sources"
+            -o Dir::Etc::sourceparts=-
+            -o Acquire::https::Timeout=15
+            -o Acquire::Retries=2
+          )
+          sudo apt-get "${apt_options[@]}" update
+          sudo apt-get "${apt_options[@]}" install -y --no-install-recommends ffmpeg
       - name: Check the Python reference and contract snapshots
         run: |
           ruff check .
