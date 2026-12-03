@@ -23,3 +23,8 @@ build/
 artifacts/
 .secrets/
 credentials*.json
+
+# .NET build outputs
+[Bb]in/
+[Oo]bj/
+TestResults/

@@ -1,0 +1,2368 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "InterSim ML Service",
+    "description": "OpenRouter interviewer/evaluator; Groq ASR; autonomous draft question generation. The original question-bank stub remains available for compatibility.",
+    "version": "0.2.0"
+  },
+  "paths": {
+    "/health/live": {
+      "get": {
+        "tags": [
+          "health"
+        ],
+        "summary": "Health",
+        "operationId": "health_health_live_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HealthResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/health": {
+      "get": {
+        "tags": [
+          "health"
+        ],
+        "summary": "Health",
+        "operationId": "health_health_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HealthResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/health/ready": {
+      "get": {
+        "tags": [
+          "health"
+        ],
+        "summary": "Readiness",
+        "description": "Check local LLM configuration without a provider request or inference charge.",
+        "operationId": "readiness_health_ready_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReadinessResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/transcriptions": {
+      "post": {
+        "tags": [
+          "transcription"
+        ],
+        "summary": "Create Transcription",
+        "description": "Internal Core to ML ASR; see docs/asr.md",
+        "operationId": "create_transcription_api_v1_transcriptions_post",
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_create_transcription_api_v1_transcriptions_post"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TranscriptionResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/interviewer": {
+      "post": {
+        "tags": [
+          "interviewer"
+        ],
+        "summary": "Interviewer Turn",
+        "operationId": "interviewer_turn_api_v1_interviewer_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InterviewerRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InterviewerResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Entity",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MLErrorResponse_Literal__interviewer___"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MLErrorResponse_Literal__interviewer___"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Bad Gateway",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MLErrorResponse_Literal__interviewer___"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MLErrorResponse_Literal__interviewer___"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "Gateway Timeout",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MLErrorResponse_Literal__interviewer___"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/evaluator": {
+      "post": {
+        "tags": [
+          "evaluator"
+        ],
+        "summary": "Evaluate",
+        "operationId": "evaluate_api_v1_evaluator_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EvaluatorRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EvaluatorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Entity",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MLErrorResponse_Literal__evaluator___"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MLErrorResponse_Literal__evaluator___"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Bad Gateway",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MLErrorResponse_Literal__evaluator___"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MLErrorResponse_Literal__evaluator___"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "Gateway Timeout",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MLErrorResponse_Literal__evaluator___"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/question-bank/generate": {
+      "post": {
+        "tags": [
+          "question-bank"
+        ],
+        "summary": "Generate Questions",
+        "description": "PROVISIONAL CONTRACT. Generates drafts only; nothing is stored or published.",
+        "operationId": "generate_questions_api_v1_question_bank_generate_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/QuestionBankGenerationRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QuestionBankGenerationResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/question-generation": {
+      "post": {
+        "tags": [
+          "question-generation"
+        ],
+        "summary": "Generate Questions",
+        "description": "Generate reviewed drafts with durable idempotency. Awaited internal operation; Core schedules its admin job and persists/publishes selected drafts. See docs/question-generation.md. Separate time/cost policy from MI-007.",
+        "operationId": "generate_questions_api_v1_question_generation_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/QuestionGenerationRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QuestionGenerationResponse"
+                }
+              }
+            }
+          },
+          "408": {
+            "description": "Request Timeout",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QuestionGenerationErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QuestionGenerationErrorResponse"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Request Entity Too Large",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QuestionGenerationErrorResponse"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Unsupported Media Type",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QuestionGenerationErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Entity",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QuestionGenerationErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QuestionGenerationErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QuestionGenerationErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "Anchor": {
+        "properties": {
+          "score": {
+            "type": "integer",
+            "maximum": 2.0,
+            "minimum": 0.0,
+            "title": "Score"
+          },
+          "description": {
+            "type": "string",
+            "maxLength": 1500,
+            "minLength": 5,
+            "title": "Description"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "score",
+          "description"
+        ],
+        "title": "Anchor"
+      },
+      "Body_create_transcription_api_v1_transcriptions_post": {
+        "properties": {
+          "file": {
+            "type": "string",
+            "contentMediaType": "application/octet-stream",
+            "title": "File"
+          },
+          "attempt_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Attempt Id"
+          },
+          "question_text": {
+            "type": "string",
+            "maxLength": 10000,
+            "minLength": 1,
+            "title": "Question Text"
+          },
+          "specialization_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Specialization Id"
+          },
+          "deadline_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Deadline At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "file",
+          "attempt_id",
+          "question_text",
+          "specialization_id",
+          "deadline_at"
+        ],
+        "title": "Body_create_transcription_api_v1_transcriptions_post"
+      },
+      "Candidate": {
+        "properties": {
+          "text": {
+            "type": "string",
+            "maxLength": 2000,
+            "minLength": 20,
+            "title": "Text"
+          },
+          "skills": {
+            "items": {
+              "type": "string",
+              "maxLength": 200,
+              "minLength": 1
+            },
+            "type": "array",
+            "maxItems": 4,
+            "minItems": 1,
+            "title": "Skills"
+          },
+          "criteria": {
+            "items": {
+              "$ref": "#/components/schemas/Criterion-Output"
+            },
+            "type": "array",
+            "maxItems": 4,
+            "minItems": 1,
+            "title": "Criteria"
+          },
+          "grade_configs": {
+            "items": {
+              "$ref": "#/components/schemas/Reference"
+            },
+            "type": "array",
+            "maxItems": 3,
+            "minItems": 1,
+            "title": "Grade Configs"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "text",
+          "skills",
+          "criteria",
+          "grade_configs"
+        ],
+        "title": "Candidate"
+      },
+      "Criterion-Input": {
+        "properties": {
+          "criterion_id": {
+            "type": "string",
+            "minLength": 1,
+            "pattern": "\\S",
+            "title": "Criterion Id"
+          },
+          "description": {
+            "type": "string",
+            "minLength": 1,
+            "pattern": "\\S",
+            "title": "Description"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "criterion_id",
+          "description"
+        ],
+        "title": "Criterion"
+      },
+      "Criterion-Output": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_]{0,47}$",
+            "title": "Id"
+          },
+          "description": {
+            "type": "string",
+            "maxLength": 500,
+            "minLength": 10,
+            "title": "Description"
+          },
+          "grade_configs": {
+            "items": {
+              "$ref": "#/components/schemas/app__question_generation__contracts__CriterionGradeConfig"
+            },
+            "type": "array",
+            "maxItems": 3,
+            "minItems": 1,
+            "title": "Grade Configs"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id",
+          "description",
+          "grade_configs"
+        ],
+        "title": "Criterion"
+      },
+      "CriterionEvaluation": {
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "status": {
+                  "enum": [
+                    "absent",
+                    "incorrect"
+                  ]
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "score": {
+                  "const": 0
+                }
+              }
+            },
+            "else": {
+              "properties": {
+                "score": {
+                  "minimum": 1.0
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "status": {
+                  "const": "absent"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "evidence": {
+                  "maxItems": 0
+                }
+              }
+            },
+            "else": {
+              "properties": {
+                "evidence": {
+                  "minItems": 1
+                }
+              }
+            }
+          }
+        ],
+        "properties": {
+          "criterion_id": {
+            "type": "string",
+            "minLength": 1,
+            "pattern": "\\S",
+            "title": "Criterion Id"
+          },
+          "score": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Score"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "absent",
+              "incorrect",
+              "partial",
+              "correct"
+            ],
+            "title": "Status"
+          },
+          "comment": {
+            "type": "string",
+            "minLength": 1,
+            "pattern": "\\S",
+            "title": "Comment"
+          },
+          "evidence": {
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "pattern": "\\S"
+            },
+            "type": "array",
+            "uniqueItems": true,
+            "title": "Evidence"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "criterion_id",
+          "score",
+          "status",
+          "comment",
+          "evidence"
+        ],
+        "title": "CriterionEvaluation"
+      },
+      "Defect": {
+        "properties": {
+          "severity": {
+            "type": "string",
+            "enum": [
+              "minor",
+              "major",
+              "critical"
+            ],
+            "title": "Severity"
+          },
+          "path": {
+            "type": "string",
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Path"
+          },
+          "explanation": {
+            "type": "string",
+            "maxLength": 1500,
+            "minLength": 1,
+            "title": "Explanation"
+          },
+          "required_change": {
+            "type": "string",
+            "maxLength": 1500,
+            "minLength": 1,
+            "title": "Required Change"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "severity",
+          "path",
+          "explanation",
+          "required_change"
+        ],
+        "title": "Defect"
+      },
+      "DialogueMessage": {
+        "properties": {
+          "role": {
+            "type": "string",
+            "enum": [
+              "candidate",
+              "interviewer"
+            ],
+            "title": "Role"
+          },
+          "content": {
+            "type": "string",
+            "minLength": 1,
+            "pattern": "\\S",
+            "title": "Content"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "role",
+          "content"
+        ],
+        "title": "DialogueMessage"
+      },
+      "DraftCriterion": {
+        "properties": {
+          "criterion_id": {
+            "type": "string",
+            "minLength": 1,
+            "pattern": "\\S",
+            "title": "Criterion Id"
+          },
+          "description": {
+            "type": "string",
+            "minLength": 1,
+            "pattern": "\\S",
+            "title": "Description"
+          },
+          "grade_configs": {
+            "items": {
+              "$ref": "#/components/schemas/app__schemas__question_bank__CriterionGradeConfig"
+            },
+            "type": "array",
+            "minItems": 1,
+            "title": "Grade Configs"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "criterion_id",
+          "description",
+          "grade_configs"
+        ],
+        "title": "DraftCriterion"
+      },
+      "EvaluatorCriterion": {
+        "properties": {
+          "criterion_id": {
+            "type": "string",
+            "minLength": 1,
+            "pattern": "\\S",
+            "title": "Criterion Id"
+          },
+          "description": {
+            "type": "string",
+            "minLength": 1,
+            "pattern": "\\S",
+            "title": "Description"
+          },
+          "anchors": {
+            "items": {
+              "$ref": "#/components/schemas/ScoreAnchor"
+            },
+            "type": "array",
+            "minItems": 2,
+            "uniqueItems": true,
+            "title": "Anchors"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "criterion_id",
+          "description",
+          "anchors"
+        ],
+        "title": "EvaluatorCriterion"
+      },
+      "EvaluatorRequest": {
+        "properties": {
+          "question": {
+            "type": "string",
+            "minLength": 1,
+            "pattern": "\\S",
+            "title": "Question"
+          },
+          "target_level": {
+            "$ref": "#/components/schemas/Grade"
+          },
+          "reference_answer": {
+            "type": "string",
+            "minLength": 1,
+            "pattern": "\\S",
+            "title": "Reference Answer"
+          },
+          "criteria": {
+            "items": {
+              "$ref": "#/components/schemas/EvaluatorCriterion"
+            },
+            "type": "array",
+            "minItems": 1,
+            "uniqueItems": true,
+            "title": "Criteria"
+          },
+          "dialogue": {
+            "items": {
+              "$ref": "#/components/schemas/DialogueMessage"
+            },
+            "type": "array",
+            "minItems": 1,
+            "title": "Dialogue"
+          },
+          "deadline_at": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}[Tt]\\d{2}:\\d{2}:\\d{2}(?:\\.\\d+)?(?:[Zz]|\\+00:00)$",
+            "format": "date-time",
+            "title": "Deadline At"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "question",
+          "target_level",
+          "reference_answer",
+          "criteria",
+          "dialogue"
+        ],
+        "title": "EvaluatorRequest"
+      },
+      "EvaluatorResponse": {
+        "properties": {
+          "criteria": {
+            "items": {
+              "$ref": "#/components/schemas/CriterionEvaluation"
+            },
+            "type": "array",
+            "minItems": 1,
+            "uniqueItems": true,
+            "title": "Criteria"
+          },
+          "summary": {
+            "type": "string",
+            "minLength": 1,
+            "pattern": "\\S",
+            "title": "Summary"
+          },
+          "recommendations": {
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "pattern": "\\S"
+            },
+            "type": "array",
+            "title": "Recommendations"
+          },
+          "meta": {
+            "$ref": "#/components/schemas/MLResponseMeta"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "criteria",
+          "summary",
+          "recommendations",
+          "meta"
+        ],
+        "title": "EvaluatorResponse"
+      },
+      "ExistingQuestion": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Id"
+          },
+          "text": {
+            "type": "string",
+            "maxLength": 8000,
+            "minLength": 1,
+            "title": "Text"
+          },
+          "area": {
+            "type": "string",
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Area"
+          },
+          "skills": {
+            "items": {
+              "type": "string",
+              "maxLength": 200,
+              "minLength": 1
+            },
+            "type": "array",
+            "maxItems": 10,
+            "title": "Skills"
+          },
+          "min_grade": {
+            "type": "string",
+            "enum": [
+              "Junior",
+              "Middle",
+              "Senior"
+            ],
+            "title": "Min Grade",
+            "default": "Junior"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id",
+          "text",
+          "area"
+        ],
+        "title": "ExistingQuestion"
+      },
+      "Grade": {
+        "type": "string",
+        "enum": [
+          "junior",
+          "middle",
+          "senior"
+        ],
+        "title": "Grade"
+      },
+      "GradeReferenceAnswer": {
+        "properties": {
+          "grade": {
+            "$ref": "#/components/schemas/Grade"
+          },
+          "reference_answer": {
+            "type": "string",
+            "minLength": 1,
+            "pattern": "\\S",
+            "title": "Reference Answer"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "grade",
+          "reference_answer"
+        ],
+        "title": "GradeReferenceAnswer"
+      },
+      "HTTPValidationError": {
+        "properties": {
+          "detail": {
+            "items": {
+              "$ref": "#/components/schemas/ValidationError"
+            },
+            "type": "array",
+            "title": "Detail"
+          }
+        },
+        "type": "object",
+        "title": "HTTPValidationError"
+      },
+      "HealthResponse": {
+        "properties": {
+          "status": {
+            "type": "string",
+            "const": "ok",
+            "title": "Status"
+          },
+          "service": {
+            "type": "string",
+            "const": "ml-service",
+            "title": "Service"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "status",
+          "service"
+        ],
+        "title": "HealthResponse"
+      },
+      "InterviewerRequest": {
+        "properties": {
+          "question": {
+            "type": "string",
+            "minLength": 1,
+            "pattern": "\\S",
+            "title": "Question"
+          },
+          "criteria": {
+            "items": {
+              "$ref": "#/components/schemas/Criterion-Input"
+            },
+            "type": "array",
+            "minItems": 1,
+            "uniqueItems": true,
+            "title": "Criteria"
+          },
+          "dialogue": {
+            "items": {
+              "$ref": "#/components/schemas/DialogueMessage"
+            },
+            "type": "array",
+            "minItems": 1,
+            "title": "Dialogue"
+          },
+          "follow_up_count": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Follow Up Count"
+          },
+          "max_follow_ups": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Max Follow Ups"
+          },
+          "deadline_at": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}[Tt]\\d{2}:\\d{2}:\\d{2}(?:\\.\\d+)?(?:[Zz]|\\+00:00)$",
+            "format": "date-time",
+            "title": "Deadline At"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "question",
+          "criteria",
+          "dialogue",
+          "follow_up_count",
+          "max_follow_ups"
+        ],
+        "title": "InterviewerRequest"
+      },
+      "InterviewerResponse": {
+        "oneOf": [
+          {
+            "properties": {
+              "action": {
+                "const": "follow_up"
+              },
+              "message": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "properties": {
+              "action": {
+                "const": "complete"
+              },
+              "message": {
+                "type": "null"
+              }
+            }
+          }
+        ],
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": [
+              "follow_up",
+              "complete"
+            ],
+            "title": "Action"
+          },
+          "message": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "pattern": "\\S"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Message"
+          },
+          "meta": {
+            "$ref": "#/components/schemas/MLResponseMeta"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "action",
+          "message",
+          "meta"
+        ],
+        "title": "InterviewerResponse"
+      },
+      "MLErrorBody_Literal__evaluator___": {
+        "properties": {
+          "code": {
+            "$ref": "#/components/schemas/MLErrorCode"
+          },
+          "message": {
+            "type": "string",
+            "minLength": 1,
+            "pattern": "\\S",
+            "title": "Message"
+          },
+          "details": {
+            "$ref": "#/components/schemas/MLErrorDetails_Literal__evaluator___"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "code",
+          "message"
+        ],
+        "title": "MLErrorBody[Literal['evaluator']]"
+      },
+      "MLErrorBody_Literal__interviewer___": {
+        "properties": {
+          "code": {
+            "$ref": "#/components/schemas/MLErrorCode"
+          },
+          "message": {
+            "type": "string",
+            "minLength": 1,
+            "pattern": "\\S",
+            "title": "Message"
+          },
+          "details": {
+            "$ref": "#/components/schemas/MLErrorDetails_Literal__interviewer___"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "code",
+          "message"
+        ],
+        "title": "MLErrorBody[Literal['interviewer']]"
+      },
+      "MLErrorCode": {
+        "type": "string",
+        "enum": [
+          "ML_INVALID_INPUT",
+          "ML_NOTHING_TO_EVALUATE",
+          "ML_PROVIDER_NOT_CONFIGURED",
+          "ML_PROVIDER_AUTH_ERROR",
+          "ML_PROVIDER_QUOTA_EXCEEDED",
+          "ML_PROVIDER_CONFIG_ERROR",
+          "ML_RATE_LIMITED",
+          "ML_UNAVAILABLE",
+          "ML_QUEUE_FULL",
+          "ML_TIMEOUT",
+          "ML_QUEUE_TIMEOUT",
+          "ML_EMPTY_RESPONSE",
+          "ML_OUTPUT_TRUNCATED",
+          "ML_SCHEMA_ERROR",
+          "ML_INVALID_RESPONSE",
+          "ML_POLICY_REFUSAL",
+          "ML_INTERNAL_ERROR"
+        ],
+        "title": "MLErrorCode"
+      },
+      "MLErrorDetails_Literal__evaluator___": {
+        "properties": {
+          "operation": {
+            "type": "string",
+            "const": "evaluator",
+            "title": "Operation"
+          },
+          "retryable": {
+            "type": "boolean",
+            "title": "Retryable"
+          },
+          "retry_after_seconds": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retry After Seconds"
+          },
+          "correlation_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Correlation Id"
+          },
+          "provider_attempts": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 2.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Provider Attempts"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "MLErrorDetails[Literal['evaluator']]"
+      },
+      "MLErrorDetails_Literal__interviewer___": {
+        "properties": {
+          "operation": {
+            "type": "string",
+            "const": "interviewer",
+            "title": "Operation"
+          },
+          "retryable": {
+            "type": "boolean",
+            "title": "Retryable"
+          },
+          "retry_after_seconds": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retry After Seconds"
+          },
+          "correlation_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Correlation Id"
+          },
+          "provider_attempts": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 2.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Provider Attempts"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "MLErrorDetails[Literal['interviewer']]"
+      },
+      "MLErrorResponse_Literal__evaluator___": {
+        "properties": {
+          "error": {
+            "$ref": "#/components/schemas/MLErrorBody_Literal__evaluator___"
+          },
+          "meta": {
+            "$ref": "#/components/schemas/MLResponseMeta"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "error"
+        ],
+        "title": "MLErrorResponse[Literal['evaluator']]"
+      },
+      "MLErrorResponse_Literal__interviewer___": {
+        "properties": {
+          "error": {
+            "$ref": "#/components/schemas/MLErrorBody_Literal__interviewer___"
+          },
+          "meta": {
+            "$ref": "#/components/schemas/MLResponseMeta"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "error"
+        ],
+        "title": "MLErrorResponse[Literal['interviewer']]"
+      },
+      "MLResponseMeta": {
+        "properties": {
+          "prompt_tokens": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Prompt Tokens"
+          },
+          "completion_tokens": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Completion Tokens"
+          },
+          "reasoning_tokens": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reasoning Tokens"
+          },
+          "duration_ms": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Duration Ms"
+          },
+          "provider_attempts": {
+            "type": "integer",
+            "maximum": 2.0,
+            "minimum": 0.0,
+            "title": "Provider Attempts"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "prompt_tokens",
+          "completion_tokens",
+          "duration_ms",
+          "provider_attempts"
+        ],
+        "title": "MLResponseMeta"
+      },
+      "Material": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Id"
+          },
+          "text": {
+            "type": "string",
+            "maxLength": 12000,
+            "minLength": 1,
+            "title": "Text"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id",
+          "text"
+        ],
+        "title": "Material"
+      },
+      "Metadata": {
+        "properties": {
+          "source": {
+            "type": "string",
+            "const": "model_generated",
+            "title": "Source",
+            "default": "model_generated"
+          },
+          "comment": {
+            "type": "string",
+            "maxLength": 500,
+            "title": "Comment"
+          },
+          "model": {
+            "type": "string",
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Model"
+          },
+          "reviewer_model": {
+            "type": "string",
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Reviewer Model"
+          },
+          "prompt_version": {
+            "type": "string",
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Prompt Version"
+          },
+          "plan_target": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 600
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Plan Target"
+          },
+          "material_ids": {
+            "items": {
+              "type": "string",
+              "maxLength": 128,
+              "minLength": 1
+            },
+            "type": "array",
+            "maxItems": 40,
+            "title": "Material Ids"
+          },
+          "quality_status": {
+            "type": "string",
+            "const": "passed",
+            "title": "Quality Status",
+            "default": "passed"
+          },
+          "review": {
+            "$ref": "#/components/schemas/Review"
+          },
+          "distinctness_review": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Review"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "comment",
+          "model",
+          "reviewer_model",
+          "prompt_version",
+          "material_ids",
+          "review"
+        ],
+        "title": "Metadata"
+      },
+      "Metrics": {
+        "properties": {
+          "calls": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Calls"
+          },
+          "cost_usd": {
+            "type": "number",
+            "minimum": 0.0,
+            "title": "Cost Usd"
+          },
+          "reserved_uncertain_usd": {
+            "type": "number",
+            "minimum": 0.0,
+            "title": "Reserved Uncertain Usd"
+          },
+          "elapsed_seconds": {
+            "type": "number",
+            "minimum": 0.0,
+            "title": "Elapsed Seconds"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "calls",
+          "cost_usd",
+          "reserved_uncertain_usd",
+          "elapsed_seconds"
+        ],
+        "title": "Metrics"
+      },
+      "QuestionBankGenerationRequest": {
+        "properties": {
+          "specialization": {
+            "type": "string",
+            "minLength": 1,
+            "pattern": "\\S",
+            "title": "Specialization"
+          },
+          "topic": {
+            "type": "string",
+            "minLength": 1,
+            "pattern": "\\S",
+            "title": "Topic"
+          },
+          "min_grade": {
+            "$ref": "#/components/schemas/Grade"
+          },
+          "difficulty": {
+            "type": "string",
+            "minLength": 1,
+            "pattern": "\\S",
+            "title": "Difficulty"
+          },
+          "count": {
+            "type": "integer",
+            "maximum": 50.0,
+            "minimum": 1.0,
+            "title": "Count",
+            "default": 10
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "specialization",
+          "topic",
+          "min_grade",
+          "difficulty"
+        ],
+        "title": "QuestionBankGenerationRequest"
+      },
+      "QuestionBankGenerationResponse": {
+        "properties": {
+          "questions": {
+            "items": {
+              "$ref": "#/components/schemas/app__schemas__question_bank__DraftQuestion"
+            },
+            "type": "array",
+            "maxItems": 50,
+            "minItems": 1,
+            "title": "Questions"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "questions"
+        ],
+        "title": "QuestionBankGenerationResponse"
+      },
+      "QuestionGenerationErrorBody": {
+        "properties": {
+          "code": {
+            "$ref": "#/components/schemas/QuestionGenerationErrorCode"
+          },
+          "message": {
+            "type": "string",
+            "title": "Message"
+          },
+          "details": {
+            "$ref": "#/components/schemas/QuestionGenerationErrorDetails"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "code",
+          "message",
+          "details"
+        ],
+        "title": "QuestionGenerationErrorBody"
+      },
+      "QuestionGenerationErrorCode": {
+        "type": "string",
+        "enum": [
+          "QGEN_INVALID_INPUT",
+          "QGEN_PAYLOAD_TOO_LARGE",
+          "QGEN_UNSUPPORTED_MEDIA_TYPE",
+          "QGEN_REQUEST_TIMEOUT",
+          "QGEN_IDEMPOTENCY_CONFLICT",
+          "QGEN_JOB_BUSY",
+          "QGEN_CAPACITY_EXCEEDED",
+          "QGEN_PROVIDER_NOT_CONFIGURED",
+          "QGEN_STORAGE_UNAVAILABLE",
+          "QGEN_INTERNAL_ERROR"
+        ],
+        "title": "QuestionGenerationErrorCode"
+      },
+      "QuestionGenerationErrorDetails": {
+        "properties": {
+          "correlation_id": {
+            "type": "string",
+            "title": "Correlation Id"
+          },
+          "request_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Request Id"
+          },
+          "retryable": {
+            "type": "boolean",
+            "title": "Retryable"
+          },
+          "retry_after_seconds": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retry After Seconds"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "correlation_id",
+          "retryable"
+        ],
+        "title": "QuestionGenerationErrorDetails"
+      },
+      "QuestionGenerationErrorResponse": {
+        "properties": {
+          "error": {
+            "$ref": "#/components/schemas/QuestionGenerationErrorBody"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "error"
+        ],
+        "title": "QuestionGenerationErrorResponse"
+      },
+      "QuestionGenerationRequest": {
+        "properties": {
+          "request_id": {
+            "type": "string",
+            "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+            "format": "uuid",
+            "title": "Request Id"
+          },
+          "specialization": {
+            "type": "string",
+            "const": "analytics",
+            "title": "Specialization",
+            "default": "analytics"
+          },
+          "area": {
+            "type": "string",
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Area"
+          },
+          "grade": {
+            "type": "string",
+            "enum": [
+              "Junior",
+              "Middle",
+              "Senior"
+            ],
+            "title": "Grade"
+          },
+          "count": {
+            "type": "integer",
+            "maximum": 10.0,
+            "minimum": 1.0,
+            "title": "Count",
+            "default": 3
+          },
+          "comment": {
+            "type": "string",
+            "maxLength": 500,
+            "title": "Comment",
+            "default": ""
+          },
+          "existing_questions": {
+            "items": {
+              "$ref": "#/components/schemas/ExistingQuestion"
+            },
+            "type": "array",
+            "maxItems": 500,
+            "title": "Existing Questions"
+          },
+          "bank_context_complete": {
+            "type": "boolean",
+            "title": "Bank Context Complete",
+            "default": false
+          },
+          "materials": {
+            "items": {
+              "$ref": "#/components/schemas/Material"
+            },
+            "type": "array",
+            "maxItems": 20,
+            "title": "Materials"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "request_id",
+          "area",
+          "grade"
+        ],
+        "title": "QuestionGenerationRequest"
+      },
+      "QuestionGenerationResponse": {
+        "properties": {
+          "schema_version": {
+            "type": "string",
+            "const": "1.0",
+            "title": "Schema Version",
+            "default": "1.0"
+          },
+          "job_id": {
+            "type": "string",
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Job Id"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "completed",
+              "partial",
+              "failed",
+              "cancelled"
+            ],
+            "title": "Status"
+          },
+          "questions": {
+            "items": {
+              "$ref": "#/components/schemas/app__question_generation__contracts__DraftQuestion"
+            },
+            "type": "array",
+            "maxItems": 10,
+            "title": "Questions"
+          },
+          "rejected_candidates": {
+            "items": {
+              "$ref": "#/components/schemas/RejectedCandidate"
+            },
+            "type": "array",
+            "title": "Rejected Candidates"
+          },
+          "warnings": {
+            "items": {
+              "$ref": "#/components/schemas/Warning"
+            },
+            "type": "array",
+            "title": "Warnings"
+          },
+          "metrics": {
+            "$ref": "#/components/schemas/Metrics"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "job_id",
+          "status",
+          "questions",
+          "rejected_candidates",
+          "warnings",
+          "metrics"
+        ],
+        "title": "QuestionGenerationResponse",
+        "description": "Terminal generation result; failed/partial are explicit business outcomes."
+      },
+      "ReadinessResponse": {
+        "properties": {
+          "status": {
+            "type": "string",
+            "const": "ready",
+            "title": "Status"
+          },
+          "service": {
+            "type": "string",
+            "const": "ml-service",
+            "title": "Service"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "status",
+          "service"
+        ],
+        "title": "ReadinessResponse"
+      },
+      "Reference": {
+        "properties": {
+          "grade": {
+            "type": "string",
+            "enum": [
+              "Junior",
+              "Middle",
+              "Senior"
+            ],
+            "title": "Grade"
+          },
+          "reference_answer": {
+            "type": "string",
+            "maxLength": 10000,
+            "minLength": 30,
+            "title": "Reference Answer"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "grade",
+          "reference_answer"
+        ],
+        "title": "Reference"
+      },
+      "RejectedCandidate": {
+        "properties": {
+          "candidate": {
+            "$ref": "#/components/schemas/Candidate"
+          },
+          "issues": {
+            "items": {
+              "$ref": "#/components/schemas/Defect"
+            },
+            "type": "array",
+            "maxItems": 20,
+            "title": "Issues"
+          },
+          "quality_status": {
+            "type": "string",
+            "enum": [
+              "needs_revision",
+              "unverified"
+            ],
+            "title": "Quality Status"
+          },
+          "slot": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Slot"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "candidate",
+          "issues",
+          "quality_status",
+          "slot"
+        ],
+        "title": "RejectedCandidate"
+      },
+      "Review": {
+        "properties": {
+          "checks": {
+            "$ref": "#/components/schemas/ReviewChecks"
+          },
+          "defects": {
+            "items": {
+              "$ref": "#/components/schemas/Defect"
+            },
+            "type": "array",
+            "maxItems": 20,
+            "title": "Defects"
+          },
+          "summary": {
+            "type": "string",
+            "maxLength": 1500,
+            "minLength": 1,
+            "title": "Summary"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "checks",
+          "defects",
+          "summary"
+        ],
+        "title": "Review"
+      },
+      "ReviewChecks": {
+        "properties": {
+          "factual_correctness": {
+            "type": "boolean",
+            "title": "Factual Correctness"
+          },
+          "scope_alignment": {
+            "type": "boolean",
+            "title": "Scope Alignment"
+          },
+          "grade_fit": {
+            "type": "boolean",
+            "title": "Grade Fit"
+          },
+          "rubric_alignment": {
+            "type": "boolean",
+            "title": "Rubric Alignment"
+          },
+          "reference_completeness": {
+            "type": "boolean",
+            "title": "Reference Completeness"
+          },
+          "distinctness": {
+            "type": "boolean",
+            "title": "Distinctness"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "factual_correctness",
+          "scope_alignment",
+          "grade_fit",
+          "rubric_alignment",
+          "reference_completeness",
+          "distinctness"
+        ],
+        "title": "ReviewChecks"
+      },
+      "ScoreAnchor": {
+        "properties": {
+          "score": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Score"
+          },
+          "description": {
+            "type": "string",
+            "minLength": 1,
+            "pattern": "\\S",
+            "title": "Description"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "score",
+          "description"
+        ],
+        "title": "ScoreAnchor"
+      },
+      "TranscriptionResponse": {
+        "properties": {
+          "attempt_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Attempt Id"
+          },
+          "recognized_text": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Recognized Text"
+          },
+          "audio_duration_ms": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Audio Duration Ms"
+          },
+          "language": {
+            "type": "string",
+            "title": "Language"
+          },
+          "provider": {
+            "type": "string",
+            "title": "Provider"
+          },
+          "model": {
+            "type": "string",
+            "title": "Model"
+          },
+          "ml_received_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Ml Received At"
+          },
+          "queue_ms": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Queue Ms"
+          },
+          "processing_ms": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Processing Ms"
+          },
+          "glossary_version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Glossary Version"
+          }
+        },
+        "type": "object",
+        "required": [
+          "attempt_id",
+          "recognized_text",
+          "audio_duration_ms",
+          "language",
+          "provider",
+          "model",
+          "ml_received_at",
+          "queue_ms",
+          "processing_ms",
+          "glossary_version"
+        ],
+        "title": "TranscriptionResponse"
+      },
+      "ValidationError": {
+        "properties": {
+          "loc": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                }
+              ]
+            },
+            "type": "array",
+            "title": "Location"
+          },
+          "msg": {
+            "type": "string",
+            "title": "Message"
+          },
+          "type": {
+            "type": "string",
+            "title": "Error Type"
+          },
+          "input": {
+            "title": "Input"
+          },
+          "ctx": {
+            "type": "object",
+            "title": "Context"
+          }
+        },
+        "type": "object",
+        "required": [
+          "loc",
+          "msg",
+          "type"
+        ],
+        "title": "ValidationError"
+      },
+      "Warning": {
+        "properties": {
+          "code": {
+            "type": "string",
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Code"
+          },
+          "message": {
+            "type": "string",
+            "maxLength": 1500,
+            "minLength": 1,
+            "title": "Message"
+          },
+          "slot": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Slot"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "code",
+          "message"
+        ],
+        "title": "Warning"
+      },
+      "app__question_generation__contracts__CriterionGradeConfig": {
+        "properties": {
+          "grade": {
+            "type": "string",
+            "enum": [
+              "Junior",
+              "Middle",
+              "Senior"
+            ],
+            "title": "Grade"
+          },
+          "weight": {
+            "type": "number",
+            "maximum": 10.0,
+            "exclusiveMinimum": 0.0,
+            "title": "Weight"
+          },
+          "anchors": {
+            "items": {
+              "$ref": "#/components/schemas/Anchor"
+            },
+            "type": "array",
+            "maxItems": 3,
+            "minItems": 3,
+            "title": "Anchors"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "grade",
+          "weight",
+          "anchors"
+        ],
+        "title": "CriterionGradeConfig"
+      },
+      "app__question_generation__contracts__DraftQuestion": {
+        "properties": {
+          "text": {
+            "type": "string",
+            "maxLength": 2000,
+            "minLength": 20,
+            "title": "Text"
+          },
+          "skills": {
+            "items": {
+              "type": "string",
+              "maxLength": 200,
+              "minLength": 1
+            },
+            "type": "array",
+            "maxItems": 4,
+            "minItems": 1,
+            "title": "Skills"
+          },
+          "criteria": {
+            "items": {
+              "$ref": "#/components/schemas/Criterion-Output"
+            },
+            "type": "array",
+            "maxItems": 4,
+            "minItems": 1,
+            "title": "Criteria"
+          },
+          "grade_configs": {
+            "items": {
+              "$ref": "#/components/schemas/Reference"
+            },
+            "type": "array",
+            "maxItems": 3,
+            "minItems": 1,
+            "title": "Grade Configs"
+          },
+          "id": {
+            "type": "string",
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Id"
+          },
+          "specialization": {
+            "type": "string",
+            "const": "analytics",
+            "title": "Specialization",
+            "default": "analytics"
+          },
+          "area": {
+            "type": "string",
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Area"
+          },
+          "min_grade": {
+            "type": "string",
+            "enum": [
+              "Junior",
+              "Middle",
+              "Senior"
+            ],
+            "title": "Min Grade"
+          },
+          "grades": {
+            "items": {
+              "type": "string",
+              "enum": [
+                "Junior",
+                "Middle",
+                "Senior"
+              ]
+            },
+            "type": "array",
+            "maxItems": 3,
+            "minItems": 1,
+            "title": "Grades"
+          },
+          "status": {
+            "type": "string",
+            "const": "draft",
+            "title": "Status",
+            "default": "draft"
+          },
+          "generation": {
+            "$ref": "#/components/schemas/Metadata"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "text",
+          "skills",
+          "criteria",
+          "grade_configs",
+          "id",
+          "area",
+          "min_grade",
+          "grades",
+          "generation"
+        ],
+        "title": "DraftQuestion"
+      },
+      "app__schemas__question_bank__CriterionGradeConfig": {
+        "properties": {
+          "grade": {
+            "$ref": "#/components/schemas/Grade"
+          },
+          "weight": {
+            "type": "number",
+            "exclusiveMinimum": 0.0,
+            "title": "Weight"
+          },
+          "max_score": {
+            "type": "integer",
+            "exclusiveMinimum": 0.0,
+            "title": "Max Score"
+          },
+          "expected_level": {
+            "type": "string",
+            "minLength": 1,
+            "pattern": "\\S",
+            "title": "Expected Level"
+          },
+          "anchors": {
+            "items": {
+              "$ref": "#/components/schemas/ScoreAnchor"
+            },
+            "type": "array",
+            "minItems": 2,
+            "title": "Anchors"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "grade",
+          "weight",
+          "max_score",
+          "expected_level",
+          "anchors"
+        ],
+        "title": "CriterionGradeConfig"
+      },
+      "app__schemas__question_bank__DraftQuestion": {
+        "properties": {
+          "question_text": {
+            "type": "string",
+            "minLength": 1,
+            "pattern": "\\S",
+            "title": "Question Text"
+          },
+          "reference_answers": {
+            "items": {
+              "$ref": "#/components/schemas/GradeReferenceAnswer"
+            },
+            "type": "array",
+            "minItems": 1,
+            "title": "Reference Answers"
+          },
+          "criteria": {
+            "items": {
+              "$ref": "#/components/schemas/DraftCriterion"
+            },
+            "type": "array",
+            "minItems": 1,
+            "title": "Criteria"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "question_text",
+          "reference_answers",
+          "criteria"
+        ],
+        "title": "DraftQuestion"
+      }
+    }
+  }
+}

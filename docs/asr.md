@@ -10,7 +10,7 @@ Set `ASR_GROQ_API_KEY` in `.env` or the deployment environment. Local settings
 read `.env`; Compose forwards the key to ML. Never commit the file.
 An absent key disables ASR with `ASR_NOT_CONFIGURED`; other endpoints still run.
 Local runs require `ffmpeg` and `ffprobe` on PATH; the Docker image installs them.
-Keep `ML_WORKERS=1` and one service replica: the semaphore is process-local.
+Use one service replica. The admission counter, upload byte budget and processing slots are process-local.
 The endpoint must remain behind Core in the private network, as in compose.yaml.
 It does not authenticate end users; Core owns authorization and rate limiting.
 

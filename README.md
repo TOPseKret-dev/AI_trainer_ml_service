@@ -1,11 +1,11 @@
 # InterSim ML Service
 
-Внутренний HTTP-сервис InterSim на Python 3.12, FastAPI и Pydantic v2.
+Внутренний HTTP-сервис InterSim на C# и ASP.NET Core (.NET 10).
 Core Backend передаёт контекст вопроса и диалог; ML возвращает уточнение или оценку.
 Interviewer/Evaluator реализуют согласованный контракт v2 / MI-007: обязательная
 meta на успехе, 17 кодов ошибок, deadline_at и максимум один semantic repair.
 Interviewer/Evaluator по умолчанию используют DeepSeek V4.1 Flash через DeepInfra
-со строгой схемой генерации и проверкой результата в Python.
+со строгой схемой генерации и предметной проверкой результата.
 [Устройство генерации и результаты сравнения](docs/development.md).
 
 | Функция | Состояние |
@@ -70,15 +70,16 @@ Core должен использовать DTO, ошибки и метаданн
 ## Проверки
 
 ```bash
+dotnet build src/InterSim.Ml
+sh scripts/build-vad.sh src/InterSim.Ml/bin/Debug/net10.0
 .venv/bin/python -m pytest
-.venv/bin/python -m app.contracts --check
-.venv/bin/ruff check .
-.venv/bin/ruff format --check .
+.venv/bin/python -m pytest compat_tests -o addopts= -q
 ```
 
-CI повторяет проверки из lock-файла, собирает образ, запускает Compose и выполняет
-smoke без платных LLM-вызовов. Реальные integration-тесты запускаются отдельно:
-`.venv/bin/python -m pytest -m integration`.
+Первый набор Python-тестов проверяет сохранённую эталонную реализацию. Второй
+сравнивает её с C# по HTTP, включая запросы к подменным OpenRouter/Groq, отмену и
+восстановление журналов. С переменной `ML_TEST_IMAGE` тот же набор проверяет готовый
+Docker-образ. [Настройка окружения и запуск](docs/development.md#разработка-на-c).
 
 ## ASR
 

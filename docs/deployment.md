@@ -21,7 +21,7 @@ Linux с Docker Engine и Docker Compose >= 2.20; доступ к Docker Hub/PyP
 журналов; Interviewer/Evaluator остаются stateless. Docker для Ubuntu устанавливается по
 [официальной инструкции](https://docs.docker.com/engine/install/ubuntu/).
 
-Python 3.12 и зависимости находятся внутри образа. Базовый образ закреплён digest,
+Образ содержит ASP.NET Core на .NET 10, FFmpeg/ffprobe и WebRTC VAD. Базовые образы закреплены digest,
 runtime-зависимости — версиями и SHA256 в `requirements.lock`.
 Сборка использует готовые wheels; компиляторы в образ не устанавливаются.
 
@@ -74,13 +74,12 @@ Compose читает `.env` для подстановок, но передаёт
 | `QUESTIONGEN_POLICY__CALL_TIMEOUT_SECONDS` | `90` | Таймаут одного вызова генератора |
 | `ML_IMAGE` | `intersim-ml:local` | Имя образа для сборки или запуска |
 | `ML_HOST_PORT` | `8001` | Порт на loopback сервера; внутри всегда `8001` |
-| `ML_WORKERS` | `1` | Число Uvicorn workers |
-| `ML_CONCURRENCY` | `32` | Uvicorn limit-concurrency на worker; избыток → 503 |
-| `ML_LOG_LEVEL` | `info` | Уровень Uvicorn; приложение пишет INFO в stdout/stderr |
+| `ML_CONCURRENCY` | `32` | Лимит одновременно обслуживаемых HTTP-запросов; избыток → 503 |
+| `ML_LOG_LEVEL` | `info` | Уровень логов ASP.NET Core |
 | `ML_CPUS` | `1.0` | Ограничение CPU контейнера |
 | `ML_MEMORY_LIMIT` | `512m` | Ограничение памяти контейнера |
 | `ML_TMPFS_SIZE` | `128m` | Вместимость временного `/tmp`, включая spool аудио |
-| `ML_SHUTDOWN_TIMEOUT_SECONDS` | `60` | Ожидание запросов Uvicorn после SIGTERM |
+| `ML_SHUTDOWN_TIMEOUT_SECONDS` | `60` | Ожидание завершения запросов ASP.NET Core после SIGTERM |
 | `ML_STOP_GRACE_PERIOD` | `75s` | Время Docker до принудительного завершения |
 | `ML_NETWORK_NAME` | `intersim-ml` | Создаваемая сеть отдельного запуска |
 | `INTERSIM_NETWORK` | задаётся для интеграции | Настоящее имя существующей сети Backend |
@@ -138,9 +137,9 @@ docker compose logs --follow ml-service
 docker stats --no-stream
 ```
 
-Приложение логирует маршруты, статусы, длительность и метаданные попыток LLM.
-Тексты диалогов и секреты в application logs не записываются; access log Uvicorn
-в Docker отключён. Docker ротирует логи: 10 МБ × 3 файла на контейнер.
+Приложение логирует методы, статусы, длительность и метаданные попыток LLM.
+Тексты диалогов и секреты в application logs не записываются.
+Docker ротирует логи по 10 МБ, до трёх файлов на контейнер.
 
 | Проблема | Что проверить |
 | --- | --- |
@@ -187,7 +186,7 @@ workflow. Workflow `ML service checks` публикует образ в `ghcr.io
 Публикация доступна после прохождения проверок. Для загрузки приватного пакета
 нужен доступ к нему в GitHub Packages. Оператор сервера запускает обновление отдельно.
 
-Базовый Python digest обновляйте отдельным изменением Dockerfile с повторной
+Digest базового образа .NET обновляйте отдельным изменением Dockerfile с повторной
 сборкой и smoke. `--pull` не меняет уже закреплённый digest.
 
 ## Остановка

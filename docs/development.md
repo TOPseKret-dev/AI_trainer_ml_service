@@ -1,6 +1,34 @@
 # Разработка и проверки
 
-## Локальное окружение
+## Разработка на C#
+
+Для локального запуска нужны Linux, .NET SDK 10, FFmpeg/ffprobe и сборщик C
+для нативного WebRTC VAD. Приложение компилируется из `src/InterSim.Ml`, а
+`app/` и Python-тесты служат эталоном для сравнения через HTTP.
+
+```bash
+dotnet restore src/InterSim.Ml --locked-mode
+dotnet build src/InterSim.Ml --no-restore
+sh scripts/build-vad.sh src/InterSim.Ml/bin/Debug/net10.0
+OPENROUTER_API_KEY=local-smoke dotnet run --project src/InterSim.Ml --no-build
+```
+
+Этот пример предназначен для локального smoke без обращения к платному API.
+Настройки приложения читаются из окружения процесса. При запуске через Docker
+Compose значения подставляются из `.env` по правилам Compose.
+
+Для проверки совместимости подготовьте Python-окружение ниже и выполните
+`.venv/bin/python -m pytest compat_tests -o addopts= -q`. По умолчанию тесты
+запускают Kestrel из Debug-сборки. С `ML_TEST_IMAGE=intersim-ml:local` они
+запускают собранный Docker-образ. Обе реализации получают одинаковые фикстуры
+за настоящим HTTP, без внешнего inference. Для ASR-фикстур нужна сборка FFmpeg
+с фильтром `flite`.
+
+Снимки OpenAPI, схем провайдера и промптов обновляются командой
+`.venv/bin/python -m scripts.export_dotnet_contracts` при согласованном
+изменении эталона. Шесть публичных JSON Schema хранятся в корне репозитория.
+
+## Локальное окружение эталона Python
 
 Для совпадения с Docker и CI используйте Linux и Python 3.12. Lock-файлы
 сформированы для этого окружения. Исходный проект допускает Python >= 3.11;
