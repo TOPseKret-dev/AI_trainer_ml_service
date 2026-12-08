@@ -62,7 +62,7 @@ Compose читает `.env` для подстановок, но передаёт
 | --- | --- | --- |
 | `OPENROUTER_API_KEY` | обязательно для Compose | Ключ OpenRouter |
 | `OPENROUTER_BASE_URL` | `https://openrouter.ai/api/v1` | Адрес API провайдера |
-| `OPENROUTER_MODEL` | `deepseek/deepseek-v4.1-flash` | Модель Interviewer/Evaluator |
+| `OPENROUTER_MODEL` | `qwen/qwen3.5-27b` | Модель Interviewer/Evaluator |
 | `OPENROUTER_PROVIDER` | `deepinfra/fp8` | Закреплённый маршрут, fallback отключён |
 | `OPENROUTER_TIMEOUT_SECONDS` | `55` | Таймаут отдельных HTTP-операций |
 | `LLM_REQUEST_TIMEOUT_SECONDS` | `55` | Общий бюджет LLM, включая один repair |
@@ -88,11 +88,12 @@ Compose читает `.env` для подстановок, но передаёт
 При переходе на новый маршрут обновите обе переменные в существующем `.env`:
 
 ```dotenv
-OPENROUTER_MODEL=deepseek/deepseek-v4.1-flash
+OPENROUTER_MODEL=qwen/qwen3.5-27b
 OPENROUTER_PROVIDER=deepinfra/fp8
 ```
 
-Поддерживается и явная пара `qwen/qwen3.5-27b` + `alibaba`. Значения из `.env`
+Допустимы явные пары Qwen / Alibaba и DeepSeek V4.1 Flash / DeepInfra FP8
+для совместимости. Значения из `.env`
 имеют приоритет над значениями Compose по умолчанию. Генератор вопросов и ASR
 используют собственные настройки.
 
