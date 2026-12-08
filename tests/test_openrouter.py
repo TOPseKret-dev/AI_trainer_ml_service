@@ -29,6 +29,11 @@ from app.settings import Settings
         ("evaluator", EvaluatorLLMResult, 0.0, EVALUATOR_SYSTEM_PROMPT, EVALUATOR_PROMPT_VERSION),
     ],
 )
+@pytest.mark.parametrize(
+    "model_override",
+    [None, "deepseek/deepseek-v4.1-flash"],
+    ids=["default-qwen", "explicit-deepseek"],
+)
 def test_request_construction(
     client,
     mock_router,
@@ -40,7 +45,15 @@ def test_request_construction(
     temperature,
     prompt,
     version,
+    model_override,
 ):
+    if model_override is not None:
+        mock_router.client.settings = Settings(
+            _env_file=None,
+            openrouter_model=model_override,
+            openrouter_provider="deepinfra/fp8",
+            openrouter_api_key=mock_router.client.settings.openrouter_api_key,
+        )
     payload = interviewer_payload if service == "interviewer" else evaluator_payload
     injection = interviewer_scenarios["injection"]
     payload["dialogue"] = [
@@ -50,7 +63,7 @@ def test_request_construction(
     ]
     assert client.post(f"/api/v1/{service}", json=payload).status_code == 200
     call = mock_router.calls[0]
-    assert call["model"] == "deepseek/deepseek-v4.1-flash"
+    assert call["model"] == (model_override or "qwen/qwen3.5-27b")
     assert call["temperature"] == temperature
     assert call["provider"] == {
         "order": ["deepinfra/fp8"],
@@ -59,8 +72,11 @@ def test_request_construction(
     }
     assert call["reasoning"] == {"enabled": False}
     response_format = call["response_format"]
-    assert response_format["type"] == "json_schema"
-    assert response_format["json_schema"]["strict"] is True
+    if model_override is None:
+        assert response_format == {"type": "json_object"}
+    else:
+        assert response_format["type"] == "json_schema"
+        assert response_format["json_schema"]["strict"] is True
     assert "JSON" in prompt
     assert set(call) == {
         "model",
@@ -74,11 +90,15 @@ def test_request_construction(
     assert prompt and version
     assert messages[0] == {"role": "system", "content": prompt}
     assert messages[2]["role"] == "system"
-    result_schema = response_format["json_schema"]["schema"]
+    if model_override is None:
+        result_schema = json.loads(messages[2]["content"].rsplit("JSON Schema:\n", 1)[1])
+        assert result_schema == schema.model_json_schema()
+    else:
+        result_schema = response_format["json_schema"]["schema"]
+        assert "uniqueItems" not in json.dumps(result_schema)
     assert result_schema["type"] == "object"
     assert result_schema["additionalProperties"] is False
     assert result_schema["required"] == schema.model_json_schema()["required"]
-    assert "uniqueItems" not in json.dumps(result_schema)
     assert not {"meta", "error"} & result_schema["properties"].keys()
     trusted = json.loads(messages[1]["content"].split("\n", 1)[1])
     assert trusted == {k: v for k, v in payload.items() if k != "dialogue"}
@@ -196,7 +216,7 @@ def test_observability_has_usage_and_no_content(client, mock_router, evaluator_p
     logs = "\n".join(r.getMessage() for r in caplog.records)
     for expected in (
         "service=evaluator",
-        "model=deepseek/deepseek-v4.1-flash",
+        "model=qwen/qwen3.5-27b",
         "provider=deepinfra/fp8",
         f"prompt_version={EVALUATOR_PROMPT_VERSION}",
         "attempt=1",
@@ -240,7 +260,7 @@ def test_settings_load_dotenv_and_environment(tmp_path, monkeypatch):
         {"openrouter_timeout_seconds": float("inf")},
         {"openrouter_provider": "another-provider"},
         {"openrouter_model": "another-model"},
-        {"openrouter_model": "qwen/qwen3.5-27b", "openrouter_provider": "deepinfra/fp8"},
+        {"openrouter_model": "deepseek/deepseek-v4.1-flash", "openrouter_provider": "alibaba"},
     ],
 )
 def test_invalid_settings(values):

@@ -56,9 +56,9 @@ def main():
         ("evaluator", EvaluatorLLMResult, EVALUATOR_SYSTEM_PROMPT),
     ]:
         runtime[operation] = {"prompt": prompt, "schema": model.model_json_schema()}
-        for provider in ("deepinfra/fp8", "alibaba"):
-            instruction, response_format = _output_format(model, provider)
-            runtime[operation][provider] = {
+        for model_slug in ("qwen/qwen3.5-27b", "deepseek/deepseek-v4.1-flash"):
+            instruction, response_format = _output_format(model, model_slug)
+            runtime[operation][model_slug] = {
                 "instruction": instruction,
                 "format": response_format,
             }

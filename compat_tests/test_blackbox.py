@@ -260,7 +260,12 @@ def test_malformed_bodies(host, provider):
     ],
 )
 @pytest.mark.parametrize(
-    "profile", [("deepseek/deepseek-v4.1-flash", "deepinfra/fp8"), ("qwen/qwen3.5-27b", "alibaba")]
+    "profile",
+    [
+        None,  # Unset environment must match the demo route.
+        ("qwen/qwen3.5-27b", "alibaba"),
+        ("deepseek/deepseek-v4.1-flash", "deepinfra/fp8"),
+    ],
 )
 def test_llm_success_and_exact_provider_payload(host, provider, path, payload, outcome, profile):
     response, reference, candidate = differential(
@@ -270,10 +275,17 @@ def test_llm_success_and_exact_provider_payload(host, provider, path, payload, o
         path,
         json=payload,
         replies=[completion(outcome)],
-        env={"OPENROUTER_MODEL": profile[0], "OPENROUTER_PROVIDER": profile[1]},
+        env={"OPENROUTER_MODEL": profile[0], "OPENROUTER_PROVIDER": profile[1]} if profile else {},
     )
     assert response.status_code == 200
-    assert parse_calls(reference) == parse_calls(candidate)
+    calls = parse_calls(candidate)
+    assert parse_calls(reference) == calls
+    if profile is None:
+        body = json.loads(candidate.calls[0][3])
+        assert body["model"] == "qwen/qwen3.5-27b"
+        assert body["provider"]["order"] == ["deepinfra/fp8"]
+        assert body["provider"]["allow_fallbacks"] is False
+        assert body["response_format"] == {"type": "json_object"}
     schema(path.split("/")[-1], "output").validate(response.json())
 
 

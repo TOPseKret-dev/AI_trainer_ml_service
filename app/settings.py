@@ -10,7 +10,7 @@ class Settings(BaseSettings):
     openrouter_api_key: SecretStr = SecretStr("")
     openrouter_base_url: AnyHttpUrl = AnyHttpUrl("https://openrouter.ai/api/v1")
     openrouter_model: Literal["deepseek/deepseek-v4.1-flash", "qwen/qwen3.5-27b"] = (
-        "deepseek/deepseek-v4.1-flash"
+        "qwen/qwen3.5-27b"
     )
     openrouter_provider: Literal["deepinfra/fp8", "alibaba"] = "deepinfra/fp8"
     openrouter_timeout_seconds: float = Field(default=55, gt=0, allow_inf_nan=False)
@@ -18,7 +18,10 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def validate_provider_route(self) -> Self:
-        providers = {"deepseek/deepseek-v4.1-flash": "deepinfra/fp8", "qwen/qwen3.5-27b": "alibaba"}
-        if providers[self.openrouter_model] != self.openrouter_provider:
+        providers = {
+            "deepseek/deepseek-v4.1-flash": {"deepinfra/fp8"},
+            "qwen/qwen3.5-27b": {"deepinfra/fp8", "alibaba"},
+        }
+        if self.openrouter_provider not in providers[self.openrouter_model]:
             raise ValueError("Set OPENROUTER_MODEL and OPENROUTER_PROVIDER to a supported pair")
         return self

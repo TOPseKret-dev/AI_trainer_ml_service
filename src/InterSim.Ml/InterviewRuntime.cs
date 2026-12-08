@@ -156,7 +156,7 @@ internal sealed class InterviewRuntime(Settings settings, IHttpClientFactory cli
     private async Task<JsonObject> Generate(JsonObject request, OperationState state, CancellationToken aborted)
     {
         var prompt = Prompts[state.Name]!.AsObject();
-        var format = prompt[settings.Provider]!;
+        var format = prompt[settings.Model]!;
         var trusted = TrustedConfig(request, state.Name);
         var messages = new JsonArray(
             Message("system", prompt["prompt"].Text()!),

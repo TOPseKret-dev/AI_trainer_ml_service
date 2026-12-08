@@ -34,9 +34,9 @@ def _provider_schema(schema: dict[str, Any]) -> dict[str, Any]:
     return result
 
 
-def _output_format(model: type[BaseModel], provider: str) -> tuple[str, dict[str, Any]]:
+def _output_format(model: type[BaseModel], model_slug: str) -> tuple[str, dict[str, Any]]:
     schema = model.model_json_schema()
-    if provider == "deepinfra/fp8":
+    if model_slug == "deepseek/deepseek-v4.1-flash":
         example = _FORMAT_EXAMPLES[model.__name__]
         instruction = (
             f"Верни только один непустой JSON-объект. Обязательные поля и форма: {example}. "
@@ -51,7 +51,7 @@ def _output_format(model: type[BaseModel], provider: str) -> tuple[str, dict[str
                 "schema": _provider_schema(schema),
             },
         }
-    # Alibaba rejects uniqueItems and may emit scalars/arrays in json_schema mode.
+    # Keep Qwen in JSON object mode on the demo route and on Alibaba.
     # Full Pydantic and domain validation applies to both generation formats.
     instruction = (
         "Верни ровно один JSON-объект согласно следующей JSON Schema. "
@@ -182,7 +182,7 @@ class OpenRouterClient:
         if not key:
             raise ProviderNotConfigured()
         output_format, response_format = _output_format(
-            response_model, self.settings.openrouter_provider
+            response_model, self.settings.openrouter_model
         )
         messages = [
             *messages[:2],

@@ -11,10 +11,10 @@ internal sealed record Settings(
     internal static Settings Read(IConfiguration config)
     {
         string Get(string name, string fallback = "") => Find(config, name) ?? fallback;
-        var model = Get("OPENROUTER_MODEL", "deepseek/deepseek-v4.1-flash");
+        var model = Get("OPENROUTER_MODEL", "qwen/qwen3.5-27b");
         var provider = Get("OPENROUTER_PROVIDER", "deepinfra/fp8");
         if ((model, provider) is not (("deepseek/deepseek-v4.1-flash", "deepinfra/fp8") or
-            ("qwen/qwen3.5-27b", "alibaba")))
+            ("qwen/qwen3.5-27b", "deepinfra/fp8" or "alibaba")))
             throw new InvalidOperationException("Set OPENROUTER_MODEL and OPENROUTER_PROVIDER to a supported pair");
 
         var key = Get("OPENROUTER_API_KEY").Trim();

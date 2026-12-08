@@ -143,7 +143,9 @@ readiness, OpenAPI и жёсткий лимит Interviewer. Этот smoke не
 `app/http_contract.py` измеряет HTTP wall-clock, отменяет работу при disconnect
 и формирует безопасные ошибки только для двух LLM endpoints.
 Deadline, метрики и error envelope не включаются в trusted configuration.
-OpenRouter получает `json_schema` со `strict: true` на маршруте DeepInfra.
+Для Qwen OpenRouter получает `json_object`, а модель — схему в системной инструкции.
+Строгий `json_schema` с `strict: true` используется только для явно настроенного
+DeepSeek V4.1 Flash через DeepInfra.
 Схема генерации содержит обязательные поля, типы и enum предметного результата.
 Условные связи, уникальность, ограничения строк и предметные правила проверяет
 Python по полной модели. Отдельная system-инструкция показывает форму ответа.
@@ -160,9 +162,10 @@ Evaluator проверяет anchors, точный набор criterion_id, со
 цитат и содержательную оценку определяет модель. Никаких общих числовых оценок
 пользователя, БД или хранения сессий в сервисе нет.
 
-Основной маршрут — `deepseek/deepseek-v4.1-flash` + `deepinfra/fp8`.
-Явная конфигурация `qwen/qwen3.5-27b` + `alibaba` использует прежний `json_object`.
-В обоих случаях отключены reasoning и fallback. Температуры Interviewer/Evaluator —
+Основной маршрут — `qwen/qwen3.5-27b` + `deepinfra/fp8` (`json_object`).
+Qwen с `alibaba` также использует `json_object`; пара `deepseek/deepseek-v4.1-flash`
+с `deepinfra/fp8` оставлена для явной конфигурации. Во всех трёх профилях
+отключены reasoning и fallback. Температуры Interviewer/Evaluator —
 0.2/0.0. Смена пары требует отдельной проверки поддержки параметров и прогона
 контрольных примеров.
 
